@@ -23,7 +23,8 @@ export class GyroAimController {
     this.targetPitch = -0.05;
 
     // Limits so player focuses naturally inside classroom
-    this.maxYaw = 1.38; // ~±79 deg left/right
+    this.freeYaw = true;
+    this.maxYaw = 1.38;
     this.minPitch = -0.68;
     this.maxPitch = 0.72;
 
@@ -191,7 +192,7 @@ export class GyroAimController {
   }
 
   _onPointerDown(event) {
-    if (this.isPointerLocked) return;
+    if (this.isPointerLocked || this.activePointerId !== null) return;
     // Allow drag-to-aim on canvas when not locked
     this.isDragging = true;
     this.dragMoved = false;

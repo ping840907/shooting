@@ -80,7 +80,16 @@ scene.add(camera);
 
 const classroom = buildClassroom(scene);
 const aimController = new GyroAimController(camera, canvas);
+aimController.setFreeYaw(true);
 const viewmodels = new ViewmodelRig(camera);
+
+// ==================== CHARACTER MOVEMENT PROFILES ====================
+const MOVE_PROFILES = {
+  kai: { speed: 4.8, chargeSpeed: 3.4, eyeHeight: HUMAN_EYE_HEIGHT, knobIcon: '🎯' },
+  chalky: { speed: 5.0, chargeSpeed: 5.0, eyeHeight: HUMAN_EYE_HEIGHT, knobIcon: '🖍️' },
+  bang: { speed: 5.1, chargeSpeed: 5.1, eyeHeight: HUMAN_EYE_HEIGHT, knobIcon: '👉' },
+  dog: { speed: 5.5, chargeSpeed: 5.5, eyeHeight: DOG_EYE_HEIGHT, knobIcon: '🐾' },
+};
 
 // ==================== GAME STATE ====================
 const DOG_MAX_POUNCE_CHARGES = 3;
@@ -94,6 +103,7 @@ const state = {
   audioEnabled: true,
   isCharging: false,
   chargeTime: 0,
+  primaryHeldSources: new Set(), // 'space' | 'button' | 'mouse' -> allows simultaneous multi-input hold!
   primaryCd: 0,
   cooldowns: {
     kai: { skill1: 0, skill2: 0, ult: 0 },
@@ -101,7 +111,7 @@ const state = {
     bang: { skill1: 0, skill2: 0, ult: 0 },
     dog: { skill1: 0, skill2: 0, ult: 0 },
   },
-  // School Dog sole movement skill: 3-charge 360° omnidirectional Pounce!
+  // School Dog sole movement skill: 3-charge 360° omnidirectional Pounce
   dog: {
     pounceCharges: DOG_MAX_POUNCE_CHARGES,
     pounceRechargeTimer: 0,
@@ -110,12 +120,8 @@ const state = {
     pounceDuration: 0.4,
     pounceVel: new THREE.Vector3(),
   },
-  keys: {
-    w: false,
-    a: false,
-    s: false,
-    d: false,
-  },
+  // Set of physical KeyboardEvent.code values currently held down (IME & multi-key safe!)
+  pressedCodes: new Set(),
   padVec: { x: 0, y: 0 }, // x: right(+), y: forward(+)
   hitmarkerTimer: 0,
 };
@@ -168,7 +174,6 @@ const targetManager = new TargetManager(scene, (result, worldPos, shotLabel = '�
     hudScore.textContent = String(state.score);
     spawnComicPop(`防護罩彈開${shotLabel}！+50`, worldPos, '#5cc8ff', 1.15);
   } else if (state.activeChar === 'chalky' && weapons && weapons.isPlayerInSmoke()) {
-    // Chalky Smoke Denial: refuse to admit the hit while inside chalk smoke (half impact)!
     aimController.addShake(0.01);
     sound.playChalkDeny();
     spawnComicPop(`霧裡不認帳！只輸一半！`, null, '#e5f6f2', 1.12);
@@ -221,14 +226,15 @@ weapons = new WeaponSystem(
   }
 );
 
-// ==================== SCHOOL DOG MOVEMENT & COLLISION ====================
+// ==================== UNIVERSAL PLAYER MOVEMENT & COLLISION ====================
 function getMoveInputLocal() {
   let right = state.padVec.x;
   let forward = state.padVec.y;
-  if (state.keys.d) right += 1;
-  if (state.keys.a) right -= 1;
-  if (state.keys.w) forward += 1;
-  if (state.keys.s) forward -= 1;
+  const codes = state.pressedCodes;
+  if (codes.has('KeyD') || codes.has('ArrowRight')) right += 1;
+  if (codes.has('KeyA') || codes.has('ArrowLeft')) right -= 1;
+  if (codes.has('KeyW') || codes.has('ArrowUp')) forward += 1;
+  if (codes.has('KeyS') || codes.has('ArrowDown')) forward -= 1;
   const len = Math.hypot(right, forward);
   if (len > 1) {
     right /= len;
@@ -244,13 +250,13 @@ function getHorizontalBasis() {
   return { forward, right };
 }
 
-function resolveDogPosition(pos, allowOverDesks = false) {
+function resolvePlayerPosition(pos, allowOverDesks = false) {
   const { bounds, colliders } = classroom;
   const pad = 0.48;
   pos.x = THREE.MathUtils.clamp(pos.x, bounds.minX + pad, bounds.maxX - pad);
   pos.z = THREE.MathUtils.clamp(pos.z, bounds.minZ + 0.9, bounds.maxZ - pad);
 
-  if (allowOverDesks) return; // Leaping over desks during Pounce!
+  if (allowOverDesks) return; // Leaping over desks during Dog Pounce!
 
   const radius = 0.42;
   for (const col of colliders) {
@@ -355,13 +361,16 @@ function selectCharacter(charId) {
   state.activeChar = charId;
   state.isCharging = false;
   state.chargeTime = 0;
+  state.primaryHeldSources.clear();
+  btnFire.classList.remove('is-charging');
   viewmodels.setCharge(0);
   viewmodels.setCharacter(charId);
 
   const isDog = charId === 'dog';
-  aimController.setFreeYaw(isDog);
-  movePad.classList.toggle('hidden', !isDog);
+  const profile = MOVE_PROFILES[charId] || MOVE_PROFILES.kai;
   s1Charges.classList.toggle('hidden', !isDog);
+  moveKnob.textContent = profile.knobIcon;
+  moveKnob.style.background = CHARACTERS[charId].color;
 
   if (!isDog) {
     state.dog.pounceActive = false;
@@ -396,10 +405,10 @@ function selectCharacter(charId) {
 
   if (aimTip) {
     const tips = {
-      kai: '拖曳或雙擊鎖定瞄準｜長按空白鍵／開火鍵蓄力拉滿橡皮筋｜Q・E・F 施放技能',
-      chalky: '拖曳或雙擊鎖定瞄準｜粉筆穿霧標記・煙霧中被打不認帳（輸一半）｜Q 煙幕・E 結界・F 暴風雪',
-      bang: '拖曳或雙擊鎖定瞄準｜零延遲「砰！」手指槍｜Q 雙指連發・E 我有防護罩・F 手指砲',
-      dog: 'WASD／方向盤定方向｜Q 或 Shift 360° 飛身撲擊（3 次）｜E 張嘴接住射擊｜左鍵狂熱舔舔',
+      kai: 'WASD／搖桿自由移動｜可邊跑邊長按蓄力橡皮筋並同時放 Q・E・F 技能',
+      chalky: 'WASD／搖桿自由走進煙霧不認帳（輸一半）｜可邊跑邊丟粉筆與 Q・E・F',
+      bang: 'WASD／搖桿邊跑邊射零延遲手指槍｜可同時開 E 空氣盾與 Q 雙指連發',
+      dog: 'WASD／搖桿定方向｜Q 或 Shift 360° 飛身撲擊（3 次）｜E 張嘴接住｜左鍵狂舔',
     };
     aimTip.textContent = tips[charId] || tips.kai;
   }
@@ -414,7 +423,6 @@ function updateCooldownUI() {
   const char = state.activeChar;
   const cds = state.cooldowns[char];
 
-  // Skill 1 handles 3-charge system for School Dog's 360° Pounce!
   if (char === 'dog') {
     s1Charges.textContent = String(state.dog.pounceCharges);
     if (state.dog.pounceCharges <= 0 && state.dog.pounceRechargeTimer > 0.05) {
@@ -449,11 +457,12 @@ function updateCooldownUI() {
 }
 
 // ==================== COMBAT ACTIONS ====================
-function startPrimaryAction() {
+function startPrimaryAction(source = 'button') {
   if (state.mode !== 'playing') return;
   sound.ensureContext();
+  state.primaryHeldSources.add(source);
   if (state.activeChar === 'kai') {
-    if (state.primaryCd > 0) return;
+    if (state.primaryCd > 0 || state.isCharging) return;
     state.isCharging = true;
     state.chargeTime = 0;
     btnFire.classList.add('is-charging');
@@ -462,9 +471,10 @@ function startPrimaryAction() {
   }
 }
 
-function releasePrimaryAction() {
+function releasePrimaryAction(source = 'button') {
+  state.primaryHeldSources.delete(source);
   if (state.mode !== 'playing') return;
-  if (state.activeChar === 'kai' && state.isCharging) {
+  if (state.activeChar === 'kai' && state.isCharging && state.primaryHeldSources.size === 0) {
     state.isCharging = false;
     btnFire.classList.remove('is-charging');
     const ratio = Math.min(1, state.chargeTime / 0.95);
@@ -486,7 +496,6 @@ function fireInstantPrimary() {
   } else if (char === 'bang') {
     weapons.fireBangPrimary('right', state.combo, false);
   } else if (char === 'dog') {
-    // Pure close-up melee lick (Pounce is now the sole movement skill!)
     weapons.fireDogPrimary(false);
   }
 }
@@ -497,7 +506,6 @@ function castSkill(slot) {
   const char = state.activeChar;
   const cds = state.cooldowns[char];
 
-  // 3-charge 360° Pounce on Skill 1 for School Dog
   if (char === 'dog' && slot === 'skill1') {
     executeDogPounce();
     return;
@@ -528,7 +536,29 @@ function castSkill(slot) {
   }
 }
 
-// ==================== VIRTUAL DIRECTION PAD (DOG) ====================
+/**
+ * Binds a HUD action button for true multi-touch simultaneous input:
+ * fires immediately on pointerdown (even while another finger holds #move-pad or #btn-fire),
+ * while keeping standard click support for keyboard accessibility / automated clicks without double-triggering.
+ */
+function bindMultiTouchButton(el, handler) {
+  el.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    el.dataset.lastPtrAt = String(Date.now());
+    el.blur();
+    handler();
+  });
+  el.addEventListener('click', (e) => {
+    const last = Number(el.dataset.lastPtrAt || 0);
+    if (Date.now() - last < 380) return;
+    e.stopPropagation();
+    el.blur();
+    handler();
+  });
+}
+
+// ==================== VIRTUAL DIRECTION PAD (ALL CHARACTERS) ====================
 let padPointerId = null;
 
 function updatePadFromPointer(clientX, clientY) {
@@ -556,6 +586,7 @@ function resetPad() {
 }
 
 movePad.addEventListener('pointerdown', (e) => {
+  if (padPointerId !== null) return;
   e.preventDefault();
   e.stopPropagation();
   padPointerId = e.pointerId;
@@ -581,6 +612,8 @@ movePad.addEventListener('pointercancel', (e) => {
 let currentDossierTab = 'concept';
 function openDossier(tab = currentDossierTab) {
   currentDossierTab = tab;
+  state.pressedCodes.clear();
+  state.primaryHeldSources.clear();
   if (document.pointerLockElement) {
     document.exitPointerLock();
   }
@@ -603,7 +636,7 @@ document.querySelectorAll('.hero-card').forEach((card) => {
 });
 
 document.querySelectorAll('.switch-chip').forEach((chip) => {
-  chip.addEventListener('click', () => selectCharacter(chip.dataset.char));
+  bindMultiTouchButton(chip, () => selectCharacter(chip.dataset.char));
 });
 
 document.getElementById('btn-start-play').addEventListener('click', () => {
@@ -613,7 +646,8 @@ document.getElementById('btn-start-play').addEventListener('click', () => {
   startScreen.classList.add('hidden');
   hud.classList.remove('hidden');
   hud.setAttribute('aria-hidden', 'false');
-  camera.position.set(HOME_POS.x, state.activeChar === 'dog' ? DOG_EYE_HEIGHT : HUMAN_EYE_HEIGHT, HOME_POS.z);
+  const eyeH = (MOVE_PROFILES[state.activeChar] || MOVE_PROFILES.kai).eyeHeight;
+  camera.position.set(HOME_POS.x, eyeH, HOME_POS.z);
   aimController.recenter();
   spawnComicPop('噹—噹—下課啦！', null, '#ffd166', 1.25);
 
@@ -625,6 +659,9 @@ document.getElementById('btn-start-play').addEventListener('click', () => {
 document.getElementById('btn-back-menu').addEventListener('click', () => {
   if (document.pointerLockElement) document.exitPointerLock();
   state.mode = 'menu';
+  state.pressedCodes.clear();
+  state.primaryHeldSources.clear();
+  resetPad();
   hud.classList.add('hidden');
   hud.setAttribute('aria-hidden', 'true');
   startScreen.classList.remove('hidden');
@@ -646,6 +683,7 @@ document.querySelectorAll('.tab-btn').forEach((btn) => {
 
 btnGyroToggle.addEventListener('click', async () => {
   sound.ensureContext();
+  btnGyroToggle.blur();
   if (aimController.gyroEnabled) {
     aimController.disableGyro();
     btnGyroToggle.classList.remove('is-on');
@@ -664,18 +702,20 @@ btnGyroToggle.addEventListener('click', async () => {
   }
 });
 
-btnRecenter.addEventListener('click', () => {
+bindMultiTouchButton(btnRecenter, () => {
   aimController.recenter();
   spawnComicPop('🎯 視角已校準！', null, '#e5f6f2', 0.95);
 });
 
 btnAudioToggle.addEventListener('click', () => {
+  btnAudioToggle.blur();
   state.audioEnabled = !state.audioEnabled;
   sound.setEnabled(state.audioEnabled);
   btnAudioToggle.textContent = state.audioEnabled ? '🔊' : '🔇';
 });
 
 btnSettingsToggle.addEventListener('click', () => {
+  btnSettingsToggle.blur();
   settingsPopover.classList.toggle('hidden');
 });
 
@@ -691,23 +731,52 @@ mouseSensSlider.addEventListener('input', () => {
   mouseSensVal.textContent = `${v.toFixed(1)}x`;
 });
 
-btnSkill1.addEventListener('click', () => castSkill('skill1'));
-btnSkill2.addEventListener('click', () => castSkill('skill2'));
-btnSkillUlt.addEventListener('click', () => castSkill('ult'));
+// Multi-touch simultaneous skill buttons (work while holding #move-pad or #btn-fire!)
+bindMultiTouchButton(btnSkill1, () => castSkill('skill1'));
+bindMultiTouchButton(btnSkill2, () => castSkill('skill2'));
+bindMultiTouchButton(btnSkillUlt, () => castSkill('ult'));
+
+// Independent pointerId tracking on Fire button so other fingers never cancel fire/charge!
+let firePointerId = null;
 
 btnFire.addEventListener('pointerdown', (e) => {
   e.preventDefault();
-  startPrimaryAction();
-});
-window.addEventListener('pointerup', () => {
-  if (state.isCharging) releasePrimaryAction();
+  e.stopPropagation();
+  btnFire.blur();
+  firePointerId = e.pointerId;
+  btnFire.setPointerCapture(e.pointerId);
+  btnFire.dataset.lastPtrAt = String(Date.now());
+  startPrimaryAction('button');
 });
 
+btnFire.addEventListener('pointerup', (e) => {
+  if (e.pointerId === firePointerId) {
+    firePointerId = null;
+    releasePrimaryAction('button');
+  }
+});
+
+btnFire.addEventListener('pointercancel', (e) => {
+  if (e.pointerId === firePointerId) {
+    firePointerId = null;
+    releasePrimaryAction('button');
+  }
+});
+
+// Programmatic/keyboard fallback click on Fire button
+btnFire.addEventListener('click', (e) => {
+  const last = Number(btnFire.dataset.lastPtrAt || 0);
+  if (Date.now() - last < 380) return;
+  e.stopPropagation();
+  fireInstantPrimary();
+});
+
+// Canvas mouse shooting (Pointer Lock or quick tap without dragging)
 canvas.addEventListener('mousedown', (e) => {
   if (state.mode !== 'playing' || !dossierModal.classList.contains('hidden')) return;
   if (e.button !== 0) return;
   if (aimController.isPointerLocked) {
-    startPrimaryAction();
+    startPrimaryAction('mouse');
   }
 });
 
@@ -715,7 +784,7 @@ canvas.addEventListener('mouseup', (e) => {
   if (state.mode !== 'playing' || !dossierModal.classList.contains('hidden')) return;
   if (e.button !== 0) return;
   if (aimController.isPointerLocked) {
-    releasePrimaryAction();
+    releasePrimaryAction('mouse');
   } else if (!aimController.dragMoved) {
     fireInstantPrimary();
   }
@@ -726,44 +795,68 @@ canvas.addEventListener('dblclick', () => {
   aimController.requestPointerLock();
 });
 
+// Physical KeyboardEvent.code multi-key handler (works simultaneously across chords, Shift, & Chinese IME!)
 window.addEventListener('keydown', (e) => {
   if (!dossierModal.classList.contains('hidden')) {
-    if (e.key === 'Escape') closeDossier();
+    if (e.code === 'Escape') closeDossier();
     return;
   }
   if (state.mode !== 'playing') return;
 
-  const key = e.key.toLowerCase();
-  if (key === 'w' || e.key === 'ArrowUp') state.keys.w = true;
-  else if (key === 's' || e.key === 'ArrowDown') state.keys.s = true;
-  else if (key === 'a' || e.key === 'ArrowLeft') state.keys.a = true;
-  else if (key === 'd' || e.key === 'ArrowRight') state.keys.d = true;
-  else if (key === '1') selectCharacter('kai');
-  else if (key === '2') selectCharacter('chalky');
-  else if (key === '3') selectCharacter('bang');
-  else if (key === '4') selectCharacter('dog');
-  else if (key === 'q') castSkill('skill1');
-  else if (key === 'shift' && state.activeChar === 'dog' && !e.repeat) castSkill('skill1');
-  else if (key === 'e') castSkill('skill2');
-  else if (key === 'f') castSkill('ult');
-  else if (key === 'r') {
-    aimController.recenter();
-    spawnComicPop('🎯 視角已校準！', null, '#e5f6f2', 0.95);
-  } else if (e.code === 'Space' && !e.repeat) {
+  const code = e.code;
+  const wasDown = state.pressedCodes.has(code);
+  state.pressedCodes.add(code);
+
+  if (code === 'Space' || code.startsWith('Arrow')) {
     e.preventDefault();
-    startPrimaryAction();
+  }
+
+  // Trigger discrete actions once per physical press without blocking any other held key!
+  if (!wasDown) {
+    if (code === 'Digit1') selectCharacter('kai');
+    else if (code === 'Digit2') selectCharacter('chalky');
+    else if (code === 'Digit3') selectCharacter('bang');
+    else if (code === 'Digit4') selectCharacter('dog');
+    else if (code === 'KeyQ') castSkill('skill1');
+    else if ((code === 'ShiftLeft' || code === 'ShiftRight') && state.activeChar === 'dog') castSkill('skill1');
+    else if (code === 'KeyE') castSkill('skill2');
+    else if (code === 'KeyF') castSkill('ult');
+    else if (code === 'KeyR') {
+      aimController.recenter();
+      spawnComicPop('🎯 視角已校準！', null, '#e5f6f2', 0.95);
+    } else if (code === 'Space') {
+      startPrimaryAction('space');
+    }
   }
 });
 
 window.addEventListener('keyup', (e) => {
-  const key = e.key.toLowerCase();
-  if (key === 'w' || e.key === 'ArrowUp') state.keys.w = false;
-  else if (key === 's' || e.key === 'ArrowDown') state.keys.s = false;
-  else if (key === 'a' || e.key === 'ArrowLeft') state.keys.a = false;
-  else if (key === 'd' || e.key === 'ArrowRight') state.keys.d = false;
-  else if (e.code === 'Space') {
-    releasePrimaryAction();
+  const code = e.code;
+  state.pressedCodes.delete(code);
+  if (code === 'Space') {
+    releasePrimaryAction('space');
   }
+});
+
+// Prevent stuck keys when window loses focus
+function clearAllHeldInputs() {
+  state.pressedCodes.clear();
+  if (state.primaryHeldSources.size > 0) {
+    state.primaryHeldSources.clear();
+    if (state.isCharging) {
+      state.isCharging = false;
+      state.chargeTime = 0;
+      btnFire.classList.remove('is-charging');
+      viewmodels.setCharge(0);
+    }
+  }
+  firePointerId = null;
+  resetPad();
+}
+
+window.addEventListener('blur', clearAllHeldInputs);
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) clearAllHeldInputs();
 });
 
 window.addEventListener('resize', () => {
@@ -786,7 +879,7 @@ function animate() {
   classroom.update(dt, elapsed);
   aimController.update(dt, state.mode !== 'playing', elapsed);
 
-  // Player position & School Dog 360° movement + 3-charge omnidirectional Pounce
+  // Universal 360° player movement for ALL characters + Dog 3-charge Pounce
   if (state.mode === 'playing') {
     const d = state.dog;
 
@@ -803,55 +896,63 @@ function animate() {
       }
     }
 
-    if (state.activeChar === 'dog') {
-      const input = getMoveInputLocal();
-      const { forward, right } = getHorizontalBasis();
-      const zoomies = weapons.isZoomiesActive();
-      const baseSpeed = zoomies ? 7.4 : 4.8;
+    const input = getMoveInputLocal();
+    const { forward, right } = getHorizontalBasis();
+    const profile = MOVE_PROFILES[state.activeChar] || MOVE_PROFILES.kai;
+    const isDog = state.activeChar === 'dog';
+    const zoomies = isDog && weapons.isZoomiesActive();
 
-      const moveVec = new THREE.Vector3();
-      if (input.len > 0.05 && !d.pounceActive) {
-        moveVec.addScaledVector(forward, input.forward).addScaledVector(right, input.right);
-        moveVec.multiplyScalar(baseSpeed * dt);
-      }
+    const baseSpeed = zoomies
+      ? 7.8
+      : (state.activeChar === 'kai' && state.isCharging ? profile.chargeSpeed : profile.speed);
 
-      // Active 360° parabolic Pounce leap (sole movement skill!)
-      let targetY = DOG_EYE_HEIGHT;
-      if (d.pounceActive) {
-        d.pounceTime += dt;
-        const pRatio = Math.min(1, d.pounceTime / d.pounceDuration);
-        moveVec.addScaledVector(d.pounceVel, dt);
-        targetY = DOG_EYE_HEIGHT + Math.sin(pRatio * Math.PI) * 1.15;
+    const moveVec = new THREE.Vector3();
+    const inPounce = isDog && d.pounceActive;
 
-        if (pRatio >= 1) {
-          d.pounceActive = false;
-          const landPos = camera.position.clone();
-          landPos.y = 0.14;
-          const hits = weapons.triggerDogPounceLand(landPos);
-          if (hits > 0 && d.pounceCharges < DOG_MAX_POUNCE_CHARGES) {
-            d.pounceCharges++;
-            spawnComicPop('撲中！飛撲充能 +1', null, '#ffd166', 0.95);
-          }
+    if (input.len > 0.05 && !inPounce) {
+      moveVec.addScaledVector(forward, input.forward).addScaledVector(right, input.right);
+      moveVec.multiplyScalar(baseSpeed * dt);
+    }
+
+    let targetY = profile.eyeHeight;
+    if (inPounce) {
+      d.pounceTime += dt;
+      const pRatio = Math.min(1, d.pounceTime / d.pounceDuration);
+      moveVec.addScaledVector(d.pounceVel, dt);
+      targetY = DOG_EYE_HEIGHT + Math.sin(pRatio * Math.PI) * 1.15;
+
+      if (pRatio >= 1) {
+        d.pounceActive = false;
+        const landPos = camera.position.clone();
+        landPos.y = 0.14;
+        const hits = weapons.triggerDogPounceLand(landPos);
+        if (hits > 0 && d.pounceCharges < DOG_MAX_POUNCE_CHARGES) {
+          d.pounceCharges++;
+          spawnComicPop('撲中！飛撲充能 +1', null, '#ffd166', 0.95);
         }
       }
+    }
 
-      camera.position.x += moveVec.x;
-      camera.position.z += moveVec.z;
-      resolveDogPosition(camera.position, d.pounceActive);
+    camera.position.x += moveVec.x;
+    camera.position.z += moveVec.z;
+    resolvePlayerPosition(camera.position, inPounce);
 
-      const runSpeed = moveVec.length() / Math.max(dt, 0.001);
-      viewmodels.setRunSpeed(runSpeed);
-      const bob = !d.pounceActive && runSpeed > 0.5 ? Math.sin(elapsed * 16) * 0.045 : 0;
-      camera.position.y = THREE.MathUtils.lerp(camera.position.y, targetY + bob, 1 - Math.exp(-dt * 16));
+    const runSpeed = moveVec.length() / Math.max(dt, 0.001);
+    viewmodels.setRunSpeed(runSpeed);
+    const bobFreq = isDog ? 16 : 11;
+    const bobAmp = isDog ? 0.045 : 0.032;
+    const bob = !inPounce && runSpeed > 0.5 ? Math.sin(elapsed * bobFreq) * bobAmp : 0;
+    camera.position.y = THREE.MathUtils.lerp(camera.position.y, targetY + bob, 1 - Math.exp(-dt * 14));
 
-      dashOverlay.classList.toggle('is-active', d.pounceActive || zoomies);
-    } else {
-      camera.position.lerp(HOME_POS, 1 - Math.exp(-dt * 5.5));
-      viewmodels.setRunSpeed(0);
-      dashOverlay.classList.remove('is-active');
+    dashOverlay.classList.toggle('is-active', inPounce || zoomies);
+
+    // Continuous auto-fire while holding Fire / Space for non-charge characters!
+    if (state.primaryHeldSources.size > 0 && state.activeChar !== 'kai' && state.primaryCd <= 0) {
+      fireInstantPrimary();
     }
   } else {
     camera.position.lerp(HOME_POS, 1 - Math.exp(-dt * 4));
+    viewmodels.setRunSpeed(0);
     dashOverlay.classList.remove('is-active');
   }
 
@@ -901,6 +1002,7 @@ function animate() {
     if (state.chargeTime > 1.65) {
       state.isCharging = false;
       state.chargeTime = 0;
+      state.primaryHeldSources.clear();
       btnFire.classList.remove('is-charging');
       viewmodels.setCharge(0);
       sound.playRubberOof();
@@ -917,7 +1019,6 @@ function animate() {
     } else if (state.activeChar === 'bang') {
       passiveBarFill.style.width = `${Math.min(100, state.combo * 14)}%`;
     } else {
-      // School Dog passive bar: available 3-charge pounce energy (or Catch stance remaining time)
       const pct = weapons.isDogCatchActive()
         ? (weapons.dogCatchTimer / 3.5) * 100
         : (state.dog.pounceCharges / DOG_MAX_POUNCE_CHARGES) * 100;

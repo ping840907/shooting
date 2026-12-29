@@ -207,7 +207,7 @@
         <input type="range" id="mouse-sens-slider" min="0.4" max="2.2" step="0.1" value="1.0" />
       </div>
       <div class="popover-hint">
-        💡 電腦版可雙擊畫面鎖定游標，或直接按住拖曳視角；校狗支援 <code>WASD</code> 移動與 <code>Q / Shift</code> 360° 水平衝刺。
+        💡 全角色支援 <code>WASD</code>／方向鍵或左下角搖桿自由移動，並支援多鍵同時操作（如邊跑邊蓄力放招）；雙擊畫面可鎖定游標。
       </div>
     </aside>
 
@@ -227,19 +227,19 @@
 
     <!-- Action Hint Banner -->
     <div class="aim-tip" id="aim-tip">
-      拖曳畫面或雙擊鎖定瞄準｜長按空白鍵蓄力（阿凱）｜Q / E / F 施放技能
+      WASD／搖桿自由移動｜可同時按住移動＋開火＋放招｜Q・E・F 施放技能
     </div>
 
     <!-- Bottom Thumb Controls -->
     <footer class="hud-bottom">
       <div class="skill-dock-left">
-        <!-- Omnidirectional horizontal movement pad (shown for School Dog) -->
-        <div id="move-pad" class="move-pad hidden" aria-label="校狗全向移動與衝刺方向盤">
+        <!-- Omnidirectional horizontal movement pad (available for ALL characters!) -->
+        <div id="move-pad" class="move-pad" aria-label="全角色 360 度移動方向盤">
           <span class="pad-dir pad-n">▲</span>
           <span class="pad-dir pad-s">▼</span>
           <span class="pad-dir pad-w">◀</span>
           <span class="pad-dir pad-e">▶</span>
-          <div id="move-knob" class="move-knob">🐾</div>
+          <div id="move-knob" class="move-knob">👟</div>
         </div>
 
         <button type="button" class="skill-btn" id="btn-skill-1" data-skill="skill1">
