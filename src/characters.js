@@ -122,17 +122,59 @@ export const CHARACTERS = {
       },
     },
   },
+  dog: {
+    id: 'dog',
+    name: '校狗小黃',
+    title: '三年二班榮譽校狗',
+    role: '全向衝刺 × 撲擊狂舔',
+    color: '#d9822b',
+    accentHex: 0xd9822b,
+    passiveName: '好動搖尾巴（360° 全向走位）',
+    passiveDesc: '支援 WASD／觸控搖桿在課桌間自由移動；雙段全向衝刺後短暫強化下一次撲擊與舔擊！',
+    fireLabel: '狂熱舔舔',
+    fireIcon: '👅',
+    skills: {
+      primary: {
+        name: '狂熱舔舔',
+        comic: '舔！好癢啦！',
+        desc: '近身高速吐舌狂舔並小步貼近，噴出愛心泡泡讓對手笑到投降。',
+        cooldown: 0.28,
+      },
+      skill1: {
+        name: '全向閃電衝',
+        icon: '💨',
+        comic: '咻！汪！',
+        desc: '依移動方向 360° 水平極速衝刺（最多 2 層充能），撞飛紙團。',
+        cooldown: 2.8,
+        maxCharges: 2,
+      },
+      skill2: {
+        name: '飛身撲擊',
+        icon: '🐾',
+        comic: '撲倒！好重喔！',
+        desc: '高躍猛撲落地炸開爪印衝擊波，撲中目標立刻返還 1 層衝刺！',
+        cooldown: 5.5,
+      },
+      ult: {
+        name: '暴風撒嬌',
+        icon: '💛',
+        comic: '汪汪汪！全場撒嬌！',
+        desc: '5.5 秒狗狗 Zoomies 大暴衝，極速穿梭自動狂舔身邊所有目標！',
+        cooldown: 15,
+      },
+    },
+  },
 };
 
-export const CHARACTER_ORDER = ['kai', 'chalky', 'bang'];
+export const CHARACTER_ORDER = ['kai', 'chalky', 'bang', 'dog'];
 
 export function getDossierTabHtml(tab) {
   if (tab === 'concept') {
     return `
       <h3>🎯 遊戲願景：把下課十分鐘的想像力做成陀螺儀 FPS</h3>
       <p>
-        靈感來自童年下課鐘響後的那十分鐘——沒有真實武器、沒有暴力與傷害，大家隨手拿著鉛筆盒裡的橡皮筋、黑板上的粉筆與板擦，
-        甚至什麼都不拿、比出手指槍大喊「砰！你出局了！」，用純粹的想像力把教室變成冒險戰場。
+        靈感來自童年下課鐘響後的那十分鐘——沒有真實武器、沒有暴力與傷害，大家隨手拿著鉛筆盒裡的橡皮筋、黑板上的粉筆與板擦、
+        比出手指槍大喊「砰！」，甚至連溜進教室討摸摸的<strong>校狗小黃</strong>也一起加入，用純粹的想像力與歡笑把教室變成冒險戰場。
       </p>
       <h3>🤝 不傷人的「童趣對戰規則」</h3>
       <table class="dossier-table">
@@ -149,11 +191,11 @@ export function getDossierTabHtml(tab) {
           </tr>
           <tr>
             <td>擊倒 / 淘汰</td>
-            <td><strong>被點到出局 (Tagged!)</strong> — 對方舉手喊「算你贏啦！」「犯規！」坐回課桌休息 5 秒</td>
+            <td><strong>被點到出局 (Tagged!)</strong> — 對方笑喊「算你贏啦！」「好癢投降！」坐回課桌休息 5 秒</td>
           </tr>
           <tr>
-            <td>子彈與手榴彈</td>
-            <td><strong>橡皮筋、彩色粉筆、拍板擦煙霧、空氣手指槍</strong></td>
+            <td>武器與近戰</td>
+            <td><strong>橡皮筋、彩色粉筆、拍板擦煙霧、空氣手指槍、校狗撲擊與狂舔</strong></td>
           </tr>
           <tr>
             <td>防彈盾牌</td>
@@ -163,7 +205,7 @@ export function getDossierTabHtml(tab) {
       </table>
       <p>
         在目前的互動原型裡，我們在三年二班午後教室中擺放了會躲在課桌後探頭的「紙板同學練習靶」與頭頂滑翔的「紙飛機標靶」，
-        還會偶爾丟出無害小紙團讓你測試小翔的空氣防護罩！
+        切換到<strong>校狗小黃</strong>更能用 360° 全向水平衝刺親自穿梭課桌走道，貼臉飛撲狂舔！
       </p>
     `;
   }
@@ -189,33 +231,48 @@ export function getDossierTabHtml(tab) {
     }).join('');
 
     return `
-      <h3>🧩 三位首發角色與相剋循環</h3>
+      <h3>🧩 四位角色與互動循環</h3>
       ${cards}
       <div class="triangle-wrap">
-        <strong style="display:block;margin-bottom:8px;">角色互動相剋概念（對戰版平衡核心）</strong>
-        <svg viewBox="0 0 460 150" style="max-width:440px;width:100%;height:auto;">
+        <strong style="display:block;margin-bottom:8px;">四角色互動相剋概念（對戰版平衡核心）</strong>
+        <svg viewBox="0 0 520 198" style="max-width:500px;width:100%;height:auto;">
           <defs>
             <marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
               <path d="M0 1 L10 5 L0 9 Z" fill="#22262c" />
             </marker>
           </defs>
-          <rect x="160" y="8" width="140" height="36" rx="10" fill="#fff0e6" stroke="#22262c" stroke-width="2.5"/>
-          <text x="230" y="31" text-anchor="middle" font-weight="900" font-size="13" fill="#22262c">彈指阿凱（橡皮筋）</text>
+          <rect x="24" y="16" width="150" height="36" rx="10" fill="#fff0e6" stroke="#22262c" stroke-width="2.5"/>
+          <text x="99" y="39" text-anchor="middle" font-weight="900" font-size="13" fill="#22262c">彈指阿凱（橡皮筋）</text>
 
-          <rect x="20" y="102" width="150" height="36" rx="10" fill="#e7f4fd" stroke="#22262c" stroke-width="2.5"/>
-          <text x="95" y="125" text-anchor="middle" font-weight="900" font-size="13" fill="#22262c">中二指槍小翔</text>
+          <rect x="346" y="16" width="150" height="36" rx="10" fill="#e7f4fd" stroke="#22262c" stroke-width="2.5"/>
+          <text x="421" y="39" text-anchor="middle" font-weight="900" font-size="13" fill="#22262c">中二指槍小翔</text>
 
-          <rect x="290" y="102" width="150" height="36" rx="10" fill="#e5f6f2" stroke="#22262c" stroke-width="2.5"/>
-          <text x="365" y="125" text-anchor="middle" font-weight="900" font-size="13" fill="#22262c">值日生小粉（煙霧）</text>
+          <rect x="24" y="130" width="150" height="36" rx="10" fill="#e5f6f2" stroke="#22262c" stroke-width="2.5"/>
+          <text x="99" y="153" text-anchor="middle" font-weight="900" font-size="13" fill="#22262c">值日生小粉（煙霧）</text>
 
-          <path d="M180 46 L118 96" stroke="#22262c" stroke-width="2.2" marker-end="url(#arr)"/>
-          <text x="86" y="66" text-anchor="middle" font-size="11" font-weight="700" fill="#ea5b2b">反彈繞過空氣盾</text>
+          <rect x="346" y="130" width="150" height="36" rx="10" fill="#fff6df" stroke="#22262c" stroke-width="2.5"/>
+          <text x="421" y="153" text-anchor="middle" font-weight="900" font-size="13" fill="#22262c">校狗小黃（全向衝刺）</text>
 
-          <path d="M342 96 L282 46" stroke="#22262c" stroke-width="2.2" marker-end="url(#arr)"/>
-          <text x="374" y="66" text-anchor="middle" font-size="11" font-weight="700" fill="#2d8a75">煙霧遮蔽蓄力瞄準</text>
+          <!-- Kai -> Bang -->
+          <path d="M178 34 L340 34" stroke="#22262c" stroke-width="2.2" marker-end="url(#arr)"/>
+          <text x="260" y="24" text-anchor="middle" font-size="11" font-weight="700" fill="#ea5b2b">反彈繞過空氣盾</text>
 
-          <path d="M174 120 L282 120" stroke="#22262c" stroke-width="2.2" marker-end="url(#arr)"/>
-          <text x="230" y="112" text-anchor="middle" font-size="11" font-weight="700" fill="#2c8bd6">光速命中打斷拍板擦</text>
+          <!-- Bang -> Chalky -->
+          <path d="M366 56 L158 126" stroke="#22262c" stroke-width="2" stroke-dasharray="4 3" marker-end="url(#arr)"/>
+          <rect x="210" y="76" width="100" height="18" rx="4" fill="#fffdf7"/>
+          <text x="260" y="89" text-anchor="middle" font-size="10.5" font-weight="700" fill="#2c8bd6">光速打斷拍板擦</text>
+
+          <!-- Chalky -> Kai -->
+          <path d="M99 126 L99 58" stroke="#22262c" stroke-width="2.2" marker-end="url(#arr)"/>
+          <text x="48" y="96" text-anchor="middle" font-size="10.5" font-weight="700" fill="#2d8a75">煙霧遮狙擊</text>
+
+          <!-- Dog -> Bang -->
+          <path d="M421 126 L421 58" stroke="#22262c" stroke-width="2.2" marker-end="url(#arr)"/>
+          <text x="472" y="96" text-anchor="middle" font-size="10.5" font-weight="700" fill="#d9822b">全向撲擊貼臉</text>
+
+          <!-- Chalky <-> Dog -->
+          <path d="M178 148 L340 148" stroke="#22262c" stroke-width="2.2" marker-end="url(#arr)"/>
+          <text x="260" y="184" text-anchor="middle" font-size="11" font-weight="700" fill="#2d8a75">粉筆結界限走位 ／ 衝刺穿霧突襲</text>
         </svg>
       </div>
     `;
@@ -223,16 +280,16 @@ export function getDossierTabHtml(tab) {
 
   if (tab === 'gyro') {
     return `
-      <h3>📱 瀏覽器陀螺儀 FPS 操控設計</h3>
+      <h3>📱 瀏覽器陀螺儀 FPS ＋ 全向衝刺操控設計</h3>
       <p>
-        在瀏覽器端製作陀螺儀射擊最關鍵的是<strong>「坐著也能輕鬆瞄準，不暈眩、不飄移」</strong>。
-        本原型採用以下四層操控設計：
+        在瀏覽器端製作陀螺儀射擊最關鍵的是<strong>「坐著也能輕鬆瞄準，不暈眩、不飄移」</strong>，
+        並針對校狗小黃加入直覺的水平 360° 走位與衝刺控制：
       </p>
       <ul class="dossier-skill-list">
         <li><strong>雙平台感測器整合：</strong>自動偵測 iOS 13+ 的 <code>DeviceOrientationEvent.requestPermission()</code> 使用者手勢授權流程，Android 裝置則可直接啟動。</li>
-        <li><strong>任意坐姿一鍵校準 (Recenter)：</strong>點擊上方「🎯 校準」或按 <code>R</code>，系統會將你當下握持手機的角度重設為教室正前方 (0°, 0°)，不需要原地轉身 360°。</li>
-        <li><strong>手抖平滑濾波 + 靈敏度倍率：</strong>透過指數平滑濾波（EMA）消除手腕微震，預設 <code>1.4x</code> 靈敏度，只需輕鬆微轉手腕即可橫掃黑板到窗邊。</li>
-        <li><strong>電腦與平板無縫相容：</strong>沒有陀螺儀時自動支援滑鼠 Pointer Lock 第一人稱瞄準，也支援直接按住畫面拖曳轉向，開網頁就能立即試玩。</li>
+        <li><strong>任意坐姿一鍵校準 (Recenter)：</strong>點擊上方「🎯 校準」或按 <code>R</code>，系統會將你當下握持手機的角度重設為教室正前方 (0°, 0°)。</li>
+        <li><strong>校狗 360° 水平全向衝刺：</strong>電腦端用 <code>WASD</code>／方向鍵決定方向並按 <code>Q / Shift</code> 雙段衝刺；手機端自動顯示左下角觸控方向盤，拖曳同時搭配陀螺儀轉頭瞄準，輕鬆穿梭課桌椅！</li>
+        <li><strong>電腦與平板無縫相容：</strong>沒有陀螺儀時自動支援滑鼠 Pointer Lock 第一人稱瞄準，也支援直接按住畫面拖曳轉向。</li>
       </ul>
     `;
   }
@@ -242,15 +299,15 @@ export function getDossierTabHtml(tab) {
     <div class="phase-list">
       <div class="phase-card">
         <strong>Phase 1｜企劃書與 3D 教室互動原型（✅ 目前版本）</strong>
-        完整午後 3D 教室場景、陀螺儀校準引擎、三位角色 3D 第一人稱手模與全部 12 招技能特效、漫畫狀聲詞、Web Audio 合成音效與紙板靶練習場。
+        完整午後 3D 教室場景、陀螺儀校準引擎、四位角色（阿凱、小粉、小翔、校狗小黃）專屬 3D 第一人稱手模與全部 16 招技能特效、360° 水平衝刺走位、漫畫狀聲詞與 Web Audio 合成音效。
       </div>
       <div class="phase-card">
         <strong>Phase 2｜AI 同學對戰與「老師巡堂」事件</strong>
-        加入會躲在木頭課桌後方探頭反擊的 AI 同學（支援 1v1 與三人混戰），並加入經典突發事件——走廊傳來高跟鞋腳步聲時，全場必須立刻「假裝寫功課」否則會被記點！
+        加入會躲在木頭課桌後方探頭反擊的 AI 同學（支援 1v1 與四人混戰），並加入經典突發事件——走廊傳來高跟鞋腳步聲時，全場必須立刻「假裝寫功課」（小黃則要乖乖趴下裝睡）！
       </div>
       <div class="phase-card">
         <strong>Phase 3｜GitHub Pages 免後端 P2P 好友連線</strong>
-        透過 WebRTC（PeerJS）輸入 4 碼班級房號即可與朋友手機即時配對，讓兩人拿著手機在瀏覽器中展開零延遲的跨螢幕陀螺儀教室大戰。
+        透過 WebRTC（PeerJS）輸入 4 碼班級房號即可與朋友手機即時配對，讓大家拿著手機在瀏覽器中展開零延遲的跨螢幕陀螺儀教室大戰。
       </div>
     </div>
   `;

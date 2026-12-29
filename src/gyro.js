@@ -116,6 +116,13 @@ export class GyroAimController {
     this.targetPitch = -0.05;
   }
 
+  setFreeYaw(enabled) {
+    this.freeYaw = enabled;
+    if (!enabled) {
+      this.targetYaw = THREE.MathUtils.clamp(this.targetYaw, -this.maxYaw, this.maxYaw);
+    }
+  }
+
   addRecoil(pitchKick = 0.04, yawKick = 0) {
     this.recoilPitch += pitchKick;
     this.recoilYaw += yawKick;
@@ -171,14 +178,15 @@ export class GyroAimController {
     const rawYaw = this.relEuler.y * this.gyroSensitivity + this.gyroYawOffset;
     const rawPitch = this.relEuler.x * this.gyroSensitivity + this.gyroPitchOffset;
 
-    this.targetYaw = THREE.MathUtils.clamp(rawYaw, -this.maxYaw, this.maxYaw);
+    this.targetYaw = this.freeYaw ? rawYaw : THREE.MathUtils.clamp(rawYaw, -this.maxYaw, this.maxYaw);
     this.targetPitch = THREE.MathUtils.clamp(rawPitch, this.minPitch, this.maxPitch);
   }
 
   _onMouseMove(event) {
     if (!this.isPointerLocked) return;
     const scale = 0.0022 * this.mouseSensitivity;
-    this.targetYaw = THREE.MathUtils.clamp(this.targetYaw - event.movementX * scale, -this.maxYaw, this.maxYaw);
+    const nextYaw = this.targetYaw - event.movementX * scale;
+    this.targetYaw = this.freeYaw ? nextYaw : THREE.MathUtils.clamp(nextYaw, -this.maxYaw, this.maxYaw);
     this.targetPitch = THREE.MathUtils.clamp(this.targetPitch - event.movementY * scale, this.minPitch, this.maxPitch);
   }
 
@@ -205,10 +213,13 @@ export class GyroAimController {
 
     const scale = 0.0036 * this.mouseSensitivity;
     if (this.gyroEnabled && this.hasGyroReading) {
-      this.gyroYawOffset = THREE.MathUtils.clamp(this.gyroYawOffset - dx * scale, -0.9, 0.9);
+      this.gyroYawOffset = this.freeYaw
+        ? this.gyroYawOffset - dx * scale
+        : THREE.MathUtils.clamp(this.gyroYawOffset - dx * scale, -0.9, 0.9);
       this.gyroPitchOffset = THREE.MathUtils.clamp(this.gyroPitchOffset - dy * scale, -0.5, 0.5);
     } else {
-      this.targetYaw = THREE.MathUtils.clamp(this.targetYaw - dx * scale, -this.maxYaw, this.maxYaw);
+      const nextYaw = this.targetYaw - dx * scale;
+      this.targetYaw = this.freeYaw ? nextYaw : THREE.MathUtils.clamp(nextYaw, -this.maxYaw, this.maxYaw);
       this.targetPitch = THREE.MathUtils.clamp(this.targetPitch - dy * scale, this.minPitch, this.maxPitch);
     }
   }

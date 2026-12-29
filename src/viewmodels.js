@@ -5,6 +5,11 @@ const SLEEVE_KAI = new THREE.MeshToonMaterial({ color: 0xea5b2b });
 const SLEEVE_CHALKY = new THREE.MeshToonMaterial({ color: 0x2d8a75 });
 const SLEEVE_BANG = new THREE.MeshToonMaterial({ color: 0x2c8bd6 });
 
+const FUR_GOLD = new THREE.MeshToonMaterial({ color: 0xeba844 });
+const FUR_CREAM = new THREE.MeshToonMaterial({ color: 0xfff1d0 });
+const PAW_PINK = new THREE.MeshToonMaterial({ color: 0xf28496 });
+const COLLAR_RED = new THREE.MeshToonMaterial({ color: 0xe04f4f });
+
 function createFinger(radius, length) {
   const mesh = new THREE.Mesh(
     new THREE.CapsuleGeometry(radius, length, 6, 10),
@@ -14,7 +19,7 @@ function createFinger(radius, length) {
 }
 
 /**
- * First-person stylized 3D hands & classroom item viewmodels for all 3 characters.
+ * First-person stylized 3D hands, classroom props, and School Dog paws.
  */
 export class ViewmodelRig {
   constructor(camera) {
@@ -29,11 +34,16 @@ export class ViewmodelRig {
     this.rapidTimer = 0;
     this.beamTimer = 0;
     this.shieldTimer = 0;
+    this.lickTimer = 0;
+    this.pounceTimer = 0;
+    this.dashAnimTimer = 0;
+    this.runSpeed = 0;
 
     this.models = {
       kai: this._buildKaiModel(),
       chalky: this._buildChalkyModel(),
       bang: this._buildBangModel(),
+      dog: this._buildDogModel(),
     };
 
     Object.values(this.models).forEach((m) => this.root.add(m.group));
@@ -229,6 +239,67 @@ export class ViewmodelRig {
     return { group, right, left, shieldMesh };
   }
 
+  _buildDogModel() {
+    const group = new THREE.Group();
+
+    const makePaw = (side = 1) => {
+      const paw = new THREE.Group();
+      // Golden furry foreleg
+      const leg = new THREE.Mesh(new THREE.CapsuleGeometry(0.068, 0.24, 6, 12), FUR_GOLD);
+      leg.rotation.x = Math.PI / 2.25;
+      leg.position.set(0, -0.04, 0.14);
+      paw.add(leg);
+
+      // Soft cream paw mitten
+      const mitt = new THREE.Mesh(new THREE.SphereGeometry(0.078, 12, 10), FUR_CREAM);
+      mitt.scale.set(1.05, 0.72, 1.25);
+      mitt.position.set(0, -0.02, -0.04);
+      paw.add(mitt);
+
+      // Cute pink main pad + 3 toe beans visible when paws lift!
+      const mainPad = new THREE.Mesh(new THREE.SphereGeometry(0.036, 10, 8), PAW_PINK);
+      mainPad.scale.set(1.1, 0.6, 1.0);
+      mainPad.position.set(0, -0.055, -0.05);
+      paw.add(mainPad);
+
+      [-0.036, 0, 0.036].forEach((tx, idx) => {
+        const bean = new THREE.Mesh(new THREE.SphereGeometry(0.017, 8, 8), PAW_PINK);
+        bean.position.set(tx, -0.048, -0.105 - (idx === 1 ? 0.01 : 0));
+        paw.add(bean);
+      });
+
+      // Red collar cuff hint
+      const cuff = new THREE.Mesh(new THREE.TorusGeometry(0.068, 0.014, 8, 14), COLLAR_RED);
+      cuff.position.set(side * -0.02, -0.07, 0.22);
+      paw.add(cuff);
+
+      return paw;
+    };
+
+    const leftPaw = makePaw(-1);
+    leftPaw.position.set(-0.29, -0.31, -0.52);
+    group.add(leftPaw);
+
+    const rightPaw = makePaw(1);
+    rightPaw.position.set(0.29, -0.31, -0.52);
+    group.add(rightPaw);
+
+    // Playful pink cartoon tongue popping up from bottom center during licking!
+    const tongueGroup = new THREE.Group();
+    tongueGroup.position.set(0, -0.36, -0.46);
+
+    const tongueBody = new THREE.Mesh(new THREE.CapsuleGeometry(0.062, 0.18, 6, 12), PAW_PINK);
+    tongueBody.rotation.x = Math.PI / 2.2;
+    tongueBody.scale.set(1.15, 1.0, 0.42);
+    tongueBody.position.set(0, 0.02, -0.11);
+    tongueGroup.add(tongueBody);
+
+    tongueGroup.visible = false;
+    group.add(tongueGroup);
+
+    return { group, leftPaw, rightPaw, tongueGroup };
+  }
+
   setCharacter(charId) {
     this.activeChar = charId;
     Object.entries(this.models).forEach(([id, model]) => {
@@ -267,6 +338,22 @@ export class ViewmodelRig {
 
   setShieldVisual(active) {
     this.models.bang.shieldMesh.visible = active;
+  }
+
+  triggerDogLick() {
+    this.lickTimer = 0.28;
+  }
+
+  triggerDogDash() {
+    this.dashAnimTimer = 0.34;
+  }
+
+  triggerDogPounce(duration = 0.46) {
+    this.pounceTimer = duration;
+  }
+
+  setRunSpeed(speed) {
+    this.runSpeed = speed;
   }
 
   getMuzzleWorldPos(camera, side = 'right') {
@@ -344,6 +431,41 @@ export class ViewmodelRig {
       if (m.shieldMesh.visible) {
         m.shieldMesh.rotation.y += dt * 1.2;
         m.shieldMesh.rotation.x += dt * 0.6;
+      }
+    }
+
+    if (this.activeChar === 'dog') {
+      const m = this.models.dog;
+      const sprintFreq = this.dashAnimTimer > 0 ? 34 : (this.runSpeed > 0.3 ? 18 : 4.5);
+      const sprintAmp = this.dashAnimTimer > 0 ? 0.11 : (this.runSpeed > 0.3 ? 0.065 : 0.012);
+
+      if (this.dashAnimTimer > 0) this.dashAnimTimer -= dt;
+
+      if (this.pounceTimer > 0) {
+        this.pounceTimer -= dt;
+        // Both paws raised high ready to playfully pounce!
+        m.leftPaw.position.set(-0.24, -0.11, -0.62);
+        m.rightPaw.position.set(0.24, -0.11, -0.62);
+        m.leftPaw.rotation.x = 0.55;
+        m.rightPaw.rotation.x = 0.55;
+      } else {
+        const wave = Math.sin(elapsed * sprintFreq);
+        m.leftPaw.position.set(-0.29, -0.31 + wave * sprintAmp, -0.52 - wave * sprintAmp * 0.8);
+        m.rightPaw.position.set(0.29, -0.31 - wave * sprintAmp, -0.52 + wave * sprintAmp * 0.8);
+        m.leftPaw.rotation.x = THREE.MathUtils.lerp(m.leftPaw.rotation.x, wave * 0.18, dt * 14);
+        m.rightPaw.rotation.x = THREE.MathUtils.lerp(m.rightPaw.rotation.x, -wave * 0.18, dt * 14);
+      }
+
+      if (this.lickTimer > 0) {
+        this.lickTimer -= dt;
+        const t = 1 - this.lickTimer / 0.28;
+        const arc = Math.sin(t * Math.PI);
+        m.tongueGroup.visible = true;
+        m.tongueGroup.position.set(Math.sin(t * Math.PI * 2) * 0.06, -0.27 + arc * 0.16, -0.44 - arc * 0.22);
+        m.tongueGroup.rotation.x = 0.25 - arc * 0.45;
+        m.tongueGroup.rotation.z = Math.sin(t * Math.PI * 2) * 0.22;
+      } else {
+        m.tongueGroup.visible = false;
       }
     }
   }

@@ -20,6 +20,7 @@
       <div class="shield-ring"></div>
       <span class="shield-banner">我有防護罩！無敵防禦中</span>
     </div>
+    <div id="dash-overlay" aria-hidden="true"></div>
     <div id="comic-layer" aria-hidden="true"></div>
   </div>
 
@@ -30,7 +31,7 @@
         <div class="class-plate">三年二班・下課十分鐘</div>
         <h1 class="game-title">想像力特攻隊</h1>
         <p class="game-subtitle">
-          不傷人的童年教室陀螺儀 FPS 原型 — 抓起橡皮筋、粉筆板擦或比出手指槍，在午後教室展開腦補對決！
+          不傷人的童年教室陀螺儀 FPS 原型 — 橡皮筋、粉筆板擦、中二手指槍與人氣校狗，在午後教室展開腦補對決！
         </p>
       </header>
 
@@ -84,6 +85,34 @@
             <p class="hero-desc">零延遲「砰！」手指雷射、雙指連發與「我有防護罩！」無敵盾。</p>
           </div>
         </button>
+
+        <button type="button" class="hero-card" data-char="dog" id="select-dog">
+          <div class="hero-emblem emblem-dog" aria-hidden="true">
+            <svg viewBox="0 0 64 64" fill="none">
+              <circle cx="32" cy="32" r="28" fill="#FFF6DF" stroke="#23262B" stroke-width="3"/>
+              <!-- Floppy ears -->
+              <ellipse cx="17" cy="27" rx="6" ry="11" transform="rotate(18 17 27)" fill="#C67521" stroke="#23262B" stroke-width="2.5"/>
+              <ellipse cx="47" cy="27" rx="6" ry="11" transform="rotate(-18 47 27)" fill="#C67521" stroke="#23262B" stroke-width="2.5"/>
+              <!-- Dog head -->
+              <circle cx="32" cy="32" r="16" fill="#F2B450" stroke="#23262B" stroke-width="2.5"/>
+              <!-- Muzzle -->
+              <ellipse cx="32" cy="37" rx="9" ry="7" fill="#FFF4DC"/>
+              <!-- Eyes & nose -->
+              <circle cx="26" cy="29" r="2.6" fill="#23262B"/>
+              <circle cx="38" cy="29" r="2.6" fill="#23262B"/>
+              <ellipse cx="32" cy="34.5" rx="3.8" ry="2.6" fill="#23262B"/>
+              <!-- Happy pink tongue -->
+              <path d="M29 39 C29 46, 35 46, 35 39 Z" fill="#F27D92" stroke="#23262B" stroke-width="2"/>
+              <!-- Red school kerchief -->
+              <path d="M21 46 L32 53 L43 46 Z" fill="#E04F4F" stroke="#23262B" stroke-width="2" stroke-linejoin="round"/>
+            </svg>
+          </div>
+          <div class="hero-meta">
+            <span class="hero-role">全向衝刺 × 撲擊狂舔</span>
+            <h2 class="hero-name">校狗小黃</h2>
+            <p class="hero-desc">360° 水平雙段閃電衝刺穿梭課桌，飛身撲倒再用大舌頭狂舔！</p>
+          </div>
+        </button>
       </section>
 
       <section class="selected-preview" id="selected-preview" aria-live="polite"></section>
@@ -98,7 +127,7 @@
       </footer>
 
       <p class="control-footnote">
-        📱 手機支援陀螺儀體感瞄準（含 iOS 授權與一鍵校準）　|　💻 電腦支援滑鼠瞄準／拖曳與鍵盤 Q・E・F 放招
+        📱 手機支援陀螺儀體感瞄準與觸控全向衝刺搖桿　|　💻 電腦支援滑鼠瞄準、WASD 走位與 Q・E・F 放招
       </p>
     </div>
   </main>
@@ -117,6 +146,9 @@
           </button>
           <button type="button" class="switch-chip" data-char="bang" id="hud-char-bang">
             <span class="chip-key">3</span> 小翔
+          </button>
+          <button type="button" class="switch-chip" data-char="dog" id="hud-char-dog">
+            <span class="chip-key">4</span> 小黃
           </button>
         </div>
         <div class="passive-pill" id="passive-pill">
@@ -169,7 +201,7 @@
         <input type="range" id="mouse-sens-slider" min="0.4" max="2.2" step="0.1" value="1.0" />
       </div>
       <div class="popover-hint">
-        💡 電腦版可點畫面鎖定游標，或直接按住拖曳視角；按 <code>ESC</code> 釋放游標。
+        💡 電腦版可雙擊畫面鎖定游標，或直接按住拖曳視角；校狗支援 <code>WASD</code> 移動與 <code>Q / Shift</code> 360° 水平衝刺。
       </div>
     </aside>
 
@@ -189,14 +221,24 @@
 
     <!-- Action Hint Banner -->
     <div class="aim-tip" id="aim-tip">
-      拖曳畫面或點擊鎖定瞄準｜長按左鍵蓄力（阿凱）｜Q / E / F 施放技能
+      拖曳畫面或雙擊鎖定瞄準｜長按空白鍵蓄力（阿凱）｜Q / E / F 施放技能
     </div>
 
     <!-- Bottom Thumb Controls -->
     <footer class="hud-bottom">
       <div class="skill-dock-left">
+        <!-- Omnidirectional horizontal movement pad (shown for School Dog) -->
+        <div id="move-pad" class="move-pad hidden" aria-label="校狗全向移動與衝刺方向盤">
+          <span class="pad-dir pad-n">▲</span>
+          <span class="pad-dir pad-s">▼</span>
+          <span class="pad-dir pad-w">◀</span>
+          <span class="pad-dir pad-e">▶</span>
+          <div id="move-knob" class="move-knob">🐾</div>
+        </div>
+
         <button type="button" class="skill-btn" id="btn-skill-1" data-skill="skill1">
           <span class="skill-key">Q</span>
+          <span class="skill-charges hidden" id="s1-charges">2</span>
           <span class="skill-icon" id="s1-icon">📏</span>
           <span class="skill-name" id="s1-name">木尺五連發</span>
           <span class="skill-cd" id="s1-cd"></span>
@@ -218,7 +260,7 @@
           <span class="skill-cd" id="ult-cd"></span>
         </button>
 
-        <button type="button" class="fire-btn" id="btn-fire" aria-label="開火或長按蓄力">
+        <button type="button" class="fire-btn" id="btn-fire" aria-label="開火或攻擊">
           <span class="fire-icon" id="fire-icon">🎯</span>
           <span class="fire-label" id="fire-label">彈射</span>
         </button>
@@ -239,7 +281,7 @@
 
       <nav class="dossier-tabs" role="tablist">
         <button type="button" class="tab-btn is-active" data-tab="concept" role="tab" aria-selected="true">世界觀與規則</button>
-        <button type="button" class="tab-btn" data-tab="characters" role="tab" aria-selected="false">三位角色企劃</button>
+        <button type="button" class="tab-btn" data-tab="characters" role="tab" aria-selected="false">四位角色企劃</button>
         <button type="button" class="tab-btn" data-tab="gyro" role="tab" aria-selected="false">陀螺儀操控</button>
         <button type="button" class="tab-btn" data-tab="roadmap" role="tab" aria-selected="false">對戰擴充藍圖</button>
       </nav>

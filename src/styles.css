@@ -13,6 +13,8 @@
   --chalky-soft: #e5f6f2;
   --bang: #2c8bd6;
   --bang-soft: #e7f4fd;
+  --dog: #d9822b;
+  --dog-soft: #fff6df;
   --danger: #d94e4e;
   --radius-sm: 10px;
   --radius-md: 16px;
@@ -185,7 +187,7 @@ body {
 }
 
 .notebook-sheet {
-  width: min(920px, 100%);
+  width: min(1020px, 100%);
   max-height: 95vh;
   overflow-y: auto;
   background: var(--paper);
@@ -194,7 +196,7 @@ body {
   border: 3px solid var(--ink);
   border-radius: var(--radius-lg);
   box-shadow: 8px 8px 0 var(--ink);
-  padding: 18px 26px 16px;
+  padding: 18px 24px 16px;
 }
 
 .sheet-header {
@@ -228,9 +230,9 @@ body {
 
 .game-subtitle {
   margin: 6px auto 0;
-  max-width: 640px;
-  font-size: 0.96rem;
-  line-height: 1.6;
+  max-width: 680px;
+  font-size: 0.94rem;
+  line-height: 1.55;
   color: var(--ink-muted);
   font-weight: 500;
 }
@@ -238,9 +240,9 @@ body {
 /* Roster Cards */
 .roster-grid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 14px;
-  margin-bottom: 18px;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  margin-bottom: 16px;
 }
 
 .hero-card {
@@ -249,10 +251,10 @@ body {
   background: #fffdf7;
   border: 2.5px solid var(--ink);
   border-radius: var(--radius-md);
-  padding: 15px 14px;
+  padding: 13px 12px;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 8px;
   cursor: pointer;
   transition: transform 0.16s ease, box-shadow 0.16s ease, background-color 0.16s ease;
   box-shadow: 3px 3px 0 var(--ink);
@@ -280,6 +282,12 @@ body {
 .hero-card.is-selected[data-char="bang"] {
   background: var(--bang-soft);
   box-shadow: 5px 5px 0 var(--bang);
+  transform: translate(-2px, -3px);
+}
+
+.hero-card.is-selected[data-char="dog"] {
+  background: var(--dog-soft);
+  box-shadow: 5px 5px 0 var(--dog);
   transform: translate(-2px, -3px);
 }
 
@@ -507,6 +515,11 @@ body {
 
 .switch-chip.is-active[data-char="bang"] {
   background: var(--bang);
+  color: #fff;
+}
+
+.switch-chip.is-active[data-char="dog"] {
+  background: var(--dog);
   color: #fff;
 }
 
@@ -850,6 +863,107 @@ body {
   color: #fff;
   padding: 1px 5px;
   border-radius: 5px;
+}
+
+.skill-charges {
+  position: absolute;
+  top: 5px;
+  right: 6px;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--dog);
+  color: #fff;
+  border: 1.8px solid var(--ink);
+  font-size: 0.72rem;
+  font-weight: 900;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
+}
+
+/* School Dog Reticle */
+.reticle-dog .reticle-ring,
+.reticle-dog .reticle-tick {
+  stroke: #ffd166;
+}
+.reticle-dog .reticle-charge {
+  stroke: var(--dog);
+}
+.reticle-dog .reticle-dot {
+  fill: #f27d92;
+}
+
+/* Omnidirectional Dash Speed Lines Overlay */
+#dash-overlay {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.14s ease;
+  background:
+    repeating-conic-gradient(
+      from 0deg at 50% 50%,
+      rgba(255, 224, 102, 0.24) 0deg 3deg,
+      transparent 3deg 15deg
+    );
+  -webkit-mask-image: radial-gradient(circle at 50% 50%, transparent 46%, black 88%);
+  mask-image: radial-gradient(circle at 50% 50%, transparent 46%, black 88%);
+}
+
+#dash-overlay.is-active {
+  opacity: 1;
+}
+
+/* Omnidirectional Touch/Mouse Movement Pad for School Dog */
+.move-pad {
+  position: relative;
+  width: 96px;
+  height: 96px;
+  border-radius: 50%;
+  background: rgba(250, 244, 230, 0.88);
+  border: 2.5px solid var(--ink);
+  box-shadow: var(--shadow-comic);
+  touch-action: none;
+  cursor: grab;
+  flex-shrink: 0;
+}
+
+.move-pad:active {
+  cursor: grabbing;
+}
+
+.pad-dir {
+  position: absolute;
+  font-size: 0.62rem;
+  color: var(--ink-muted);
+  font-weight: 900;
+  pointer-events: none;
+}
+
+.pad-n { top: 4px; left: 50%; transform: translateX(-50%); }
+.pad-s { bottom: 4px; left: 50%; transform: translateX(-50%); }
+.pad-w { left: 6px; top: 50%; transform: translateY(-50%); }
+.pad-e { right: 6px; top: 50%; transform: translateY(-50%); }
+
+.move-knob {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: var(--dog);
+  border: 2.5px solid var(--ink);
+  box-shadow: 2px 2px 0 var(--ink);
+  transform: translate(-50%, -50%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.05rem;
+  pointer-events: none;
 }
 
 .skill-icon {

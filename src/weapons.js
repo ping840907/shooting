@@ -536,6 +536,115 @@ export class WeaponSystem {
     this.cb.onComicPop('轟——！！想像力手指砲！', start.clone().addScaledVector(dir, 3.6), '#ffca3a', 1.38);
   }
 
+  // ==================== DOG (校狗小黃) ====================
+  fireDogPrimary(dashEmpowered = false) {
+    sound.playDogLick();
+    this.viewmodels.triggerDogLick();
+    this.aim.addRecoil(-0.015, (Math.random() - 0.5) * 0.014);
+
+    const dir = this._getAimDir();
+    const origin = this.camera.position.clone();
+    const lickCenter = origin.clone().addScaledVector(dir, 1.45);
+    lickCenter.y -= 0.1;
+
+    // Pink heart/bubble splash particles in front of muzzle!
+    this._spawnImpactParticles(lickCenter, 0xf28496, 8, 2.4, 0.36);
+    this._spawnImpactParticles(lickCenter, 0xffe066, 5, 2.2, 0.34);
+
+    // Hit closest target in generous melee cone (or very close around dog)
+    let hitAny = false;
+    const damage = dashEmpowered ? 54 : 36;
+    const lickLines = ['舔！好癢啦！', '不要舔臉！', '口水攻擊！', '哈哈好癢！'];
+
+    for (const t of this.targets.targets) {
+      if (t.downTimer > 0) continue;
+      const tPos = this.targets.getWorldCenter(t);
+      const toTarget = tPos.clone().sub(origin);
+      const dist = toTarget.length();
+      const dot = toTarget.normalize().dot(dir);
+
+      if ((dist < 4.1 && dot > 0.42) || dist < 2.2) {
+        const line = lickLines[Math.floor(Math.random() * lickLines.length)];
+        this._registerTargetHit(t, damage, tPos, dashEmpowered ? '衝刺狂舔！！' : line, '#ff9aa2');
+        this._spawnImpactParticles(tPos, 0xf28496, 10, 3.2, 0.48);
+        hitAny = true;
+      }
+    }
+
+    if (!hitAny) {
+      this.cb.onComicPop('舔！', lickCenter.clone().addScaledVector(dir, 0.8), '#ff9aa2', 0.88);
+    }
+
+    return { hitAny };
+  }
+
+  triggerDogDashFX(worldDir, dirLabel = '咻！汪！') {
+    sound.playDogDash();
+    sound.playDogBark(false);
+    this.viewmodels.triggerDogDash();
+    this.aim.addShake(0.018);
+
+    // Deflect any nearby paper wads during agile dash!
+    for (const wad of this.targets.paperWads) {
+      if (!wad.bounced && wad.mesh.position.distanceTo(this.camera.position) < 2.1) {
+        wad.bounced = true;
+        wad.vel.multiplyScalar(-1.5);
+        wad.vel.y = 3.0;
+        sound.playShieldBounce();
+        this.cb.onScore(35, false);
+        this.cb.onComicPop('閃開紙團！+35', wad.mesh.position.clone(), '#ffe066', 0.95);
+      }
+    }
+
+    // Golden paw dust burst at takeoff spot
+    const dustPos = this.camera.position.clone();
+    dustPos.y = 0.25;
+    this._spawnImpactParticles(dustPos, 0xf2b450, 10, 3.2, 0.42);
+    this._spawnRingWave(dustPos, 0xf2b450, 2.2, 0.34);
+
+    const popPos = this.camera.position.clone().addScaledVector(this._getAimDir(), 2.4);
+    this.cb.onComicPop(dirLabel, popPos, '#ffd166', 1.08);
+  }
+
+  triggerDogPounceLand(landPos, dashEmpowered = false) {
+    sound.playDogPounceLand();
+    this.aim.addShake(0.045);
+    this._spawnRingWave(landPos, 0xea9a2b, 3.8, 0.48);
+    this._spawnRingWave(landPos, 0xf28496, 2.6, 0.38);
+    this._spawnImpactParticles(landPos.clone().add(new THREE.Vector3(0, 0.25, 0)), 0xffd166, 14, 4.4, 0.55);
+
+    let hitCount = 0;
+    const damage = dashEmpowered ? 92 : 68;
+    for (const t of this.targets.targets) {
+      if (t.downTimer > 0) continue;
+      const tPos = this.targets.getWorldCenter(t);
+      const horizDist = Math.hypot(tPos.x - landPos.x, tPos.z - landPos.z);
+      if (horizDist < 3.45 && Math.abs(tPos.y - landPos.y) < 3.0) {
+        this._registerTargetHit(t, damage, tPos, '撲倒！好重喔！', '#f2b450');
+        hitCount++;
+      }
+    }
+
+    if (hitCount === 0) {
+      this.cb.onComicPop('撲！汪汪！', landPos.clone().add(new THREE.Vector3(0, 0.9, 0)), '#ffd166', 1.05);
+    }
+    return hitCount;
+  }
+
+  castDogUlt() {
+    sound.playDogZoomies();
+    this.zoomiesTimer = 5.5;
+    this.zoomiesTick = 0;
+    this.aim.addShake(0.032);
+    this.viewmodels.triggerDogDash();
+    const popPos = this.camera.position.clone().addScaledVector(this._getAimDir(), 2.8);
+    this.cb.onComicPop('汪汪汪！暴風撒嬌！', popPos, '#ffd166', 1.32);
+  }
+
+  isZoomiesActive() {
+    return (this.zoomiesTimer || 0) > 0;
+  }
+
   // ==================== UPDATE SIMULATION ====================
   _explodeMegaBall(pos) {
     sound.playRubberBounce();
@@ -571,6 +680,32 @@ export class WeaponSystem {
       if (this.shieldTimer <= 0) {
         this.viewmodels.setShieldVisual(false);
         this.cb.onShieldChange(false);
+      }
+    }
+
+    // Dog Zoomies frenzy auto-lick aura!
+    if (this.zoomiesTimer > 0) {
+      this.zoomiesTimer -= dt;
+      this.zoomiesTick = (this.zoomiesTick || 0) - dt;
+      if (this.zoomiesTick <= 0) {
+        this.zoomiesTick = 0.28;
+        const dogPos = this.camera.position;
+        this._spawnImpactParticles(
+          dogPos.clone().add(new THREE.Vector3((Math.random() - 0.5) * 1.2, -0.35, (Math.random() - 0.5) * 1.2)),
+          Math.random() > 0.5 ? 0xf28496 : 0xffd166,
+          4,
+          2.2,
+          0.35
+        );
+        for (const t of this.targets.targets) {
+          if (t.downTimer > 0) continue;
+          const tPos = this.targets.getWorldCenter(t);
+          if (Math.hypot(tPos.x - dogPos.x, tPos.z - dogPos.z) < 3.65) {
+            sound.playDogLick();
+            this.viewmodels.triggerDogLick();
+            this._registerTargetHit(t, 34, tPos, '愛心狂舔！好癢！', '#ff9aa2');
+          }
+        }
       }
     }
 
