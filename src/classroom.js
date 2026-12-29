@@ -242,37 +242,43 @@ export function buildClassroom(scene) {
   const roomGroup = new THREE.Group();
   scene.add(roomGroup);
 
-  // Warm golden afternoon sky & light atmospheric fog
+  // Warm golden afternoon sky & light atmospheric fog tuned for 3x larger hall
   scene.background = new THREE.Color(0xf8cf8a);
-  scene.fog = new THREE.FogExp2(0xf5d9a8, 0.022);
+  scene.fog = new THREE.FogExp2(0xf5d9a8, 0.011);
 
   // Lighting: Golden hour sun streaming from left windows (-X)
-  const hemiLight = new THREE.HemisphereLight(0xfff4d6, 0xb68d62, 0.92);
+  const hemiLight = new THREE.HemisphereLight(0xfff4d6, 0xb68d62, 0.96);
   scene.add(hemiLight);
 
   const sunLight = new THREE.DirectionalLight(0xffd584, 1.55);
-  sunLight.position.set(-10, 7.5, 2.5);
+  sunLight.position.set(-16, 11, 3);
   sunLight.castShadow = true;
   sunLight.shadow.mapSize.width = 1024;
   sunLight.shadow.mapSize.height = 1024;
   sunLight.shadow.camera.near = 1;
-  sunLight.shadow.camera.far = 26;
-  sunLight.shadow.camera.left = -10;
-  sunLight.shadow.camera.right = 10;
-  sunLight.shadow.camera.top = 10;
-  sunLight.shadow.camera.bottom = -10;
+  sunLight.shadow.camera.far = 45;
+  sunLight.shadow.camera.left = -16;
+  sunLight.shadow.camera.right = 16;
+  sunLight.shadow.camera.top = 16;
+  sunLight.shadow.camera.bottom = -16;
   scene.add(sunLight);
 
-  // Fill bounce light from chalkboard side
-  const bounceLight = new THREE.PointLight(0xffe9be, 0.55, 18);
-  bounceLight.position.set(2.5, 3.2, -3.5);
-  scene.add(bounceLight);
+  // Fill bounce lights across the spacious classroom
+  const bounceLightFront = new THREE.PointLight(0xffe9be, 0.65, 28);
+  bounceLightFront.position.set(3.5, 4.2, -7.0);
+  scene.add(bounceLightFront);
 
-  const W = 11.4; // X: -5.7 .. +5.7
-  const H = 4.6;  // Y: 0 .. 4.6
-  const D = 13.6; // Z: -7.8 (front chalkboard) .. +5.8 (back wall)
-  const Z_FRONT = -7.8;
-  const Z_BACK = 5.8;
+  const bounceLightBack = new THREE.PointLight(0xffe9be, 0.5, 24);
+  bounceLightBack.position.set(2.5, 4.2, 4.5);
+  scene.add(bounceLightBack);
+
+  // ~3.1x larger floor area (480 m² vs 155 m²)
+  const W = 20.0; // X: -10.0 .. +10.0
+  const H = 5.8;  // Y: 0 .. 5.8
+  const D = 24.0; // Z: -14.0 (front chalkboard) .. +10.0 (back wall)
+  const Z_FRONT = -14.0;
+  const Z_BACK = 10.0;
+  const Z_MID = (Z_FRONT + Z_BACK) / 2;
 
   // Materials
   const wallCreamMat = new THREE.MeshToonMaterial({ color: 0xf4ebd5 });
@@ -284,19 +290,20 @@ export function buildClassroom(scene) {
 
   // Floor
   const floorTex = createFloorTexture();
+  floorTex.repeat.set(9, 11);
   const floor = new THREE.Mesh(
     new THREE.PlaneGeometry(W, D),
     new THREE.MeshLambertMaterial({ map: floorTex })
   );
   floor.rotation.x = -Math.PI / 2;
-  floor.position.set(0, 0, (Z_FRONT + Z_BACK) / 2);
+  floor.position.set(0, 0, Z_MID);
   floor.receiveShadow = true;
   roomGroup.add(floor);
 
   // Ceiling
   const ceiling = new THREE.Mesh(new THREE.PlaneGeometry(W, D), ceilingMat);
   ceiling.rotation.x = Math.PI / 2;
-  ceiling.position.set(0, H, (Z_FRONT + Z_BACK) / 2);
+  ceiling.position.set(0, H, Z_MID);
   roomGroup.add(ceiling);
 
   // Front wall (chalkboard side)
@@ -305,140 +312,147 @@ export function buildClassroom(scene) {
   frontWall.receiveShadow = true;
   roomGroup.add(frontWall);
 
-  // Lower wainscoting strip on front & right wall
-  const frontWainscot = new THREE.Mesh(new THREE.PlaneGeometry(W, 1.1), wallLowerMat);
-  frontWainscot.position.set(0, 0.55, Z_FRONT + 0.01);
+  const frontWainscot = new THREE.Mesh(new THREE.PlaneGeometry(W, 1.15), wallLowerMat);
+  frontWainscot.position.set(0, 0.575, Z_FRONT + 0.01);
   roomGroup.add(frontWainscot);
 
-  // Right wall (corridor side with upper transom windows & sliding door)
+  // Right wall (corridor side with front & rear sliding doors)
   const rightWall = new THREE.Mesh(new THREE.PlaneGeometry(D, H), wallCreamMat);
   rightWall.rotation.y = -Math.PI / 2;
-  rightWall.position.set(W / 2, H / 2, (Z_FRONT + Z_BACK) / 2);
+  rightWall.position.set(W / 2, H / 2, Z_MID);
   rightWall.receiveShadow = true;
   roomGroup.add(rightWall);
 
-  // Classroom door on right-front wall
-  const doorFrame = new THREE.Mesh(new THREE.BoxGeometry(0.14, 2.5, 1.25), darkWoodMat);
-  doorFrame.position.set(W / 2 - 0.06, 1.25, -5.6);
-  roomGroup.add(doorFrame);
-  const doorGlass = new THREE.Mesh(
-    new THREE.BoxGeometry(0.16, 1.0, 0.85),
-    new THREE.MeshBasicMaterial({ color: 0xfff0cc, transparent: true, opacity: 0.65 })
-  );
-  doorGlass.position.set(W / 2 - 0.06, 1.72, -5.6);
-  roomGroup.add(doorGlass);
+  [-11.2, 6.2].forEach((dz) => {
+    const doorFrame = new THREE.Mesh(new THREE.BoxGeometry(0.16, 2.7, 1.45), darkWoodMat);
+    doorFrame.position.set(W / 2 - 0.07, 1.35, dz);
+    roomGroup.add(doorFrame);
+    const doorGlass = new THREE.Mesh(
+      new THREE.BoxGeometry(0.18, 1.15, 1.0),
+      new THREE.MeshBasicMaterial({ color: 0xfff0cc, transparent: true, opacity: 0.65 })
+    );
+    doorGlass.position.set(W / 2 - 0.07, 1.88, dz);
+    roomGroup.add(doorGlass);
+  });
 
-  // Back wall
+  // Back wall + student cubby lockers
   const backWall = new THREE.Mesh(new THREE.PlaneGeometry(W, H), wallCreamMat);
   backWall.rotation.y = Math.PI;
   backWall.position.set(0, H / 2, Z_BACK);
   roomGroup.add(backWall);
 
-  // Left wall with tall sunlit windows (-X)
-  const leftLowerWall = new THREE.Mesh(new THREE.BoxGeometry(0.24, 1.15, D), wallLowerMat);
-  leftLowerWall.position.set(-W / 2, 0.575, (Z_FRONT + Z_BACK) / 2);
+  const backCabinet = new THREE.Mesh(new THREE.BoxGeometry(12.0, 1.05, 0.55), woodMat);
+  backCabinet.position.set(0, 0.525, Z_BACK - 0.3);
+  roomGroup.add(backCabinet);
+
+  const backBulletin = new THREE.Mesh(
+    new THREE.BoxGeometry(7.2, 1.75, 0.08),
+    new THREE.MeshToonMaterial({ color: 0x2c6e49 })
+  );
+  backBulletin.position.set(0, 2.4, Z_BACK - 0.06);
+  roomGroup.add(backBulletin);
+
+  // Left wall with 6 tall sunlit windows (-X)
+  const leftLowerWall = new THREE.Mesh(new THREE.BoxGeometry(0.26, 1.2, D), wallLowerMat);
+  leftLowerWall.position.set(-W / 2, 0.6, Z_MID);
   roomGroup.add(leftLowerWall);
 
-  const leftTopBeam = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.85, D), wallCreamMat);
-  leftTopBeam.position.set(-W / 2, H - 0.425, (Z_FRONT + Z_BACK) / 2);
+  const leftTopBeam = new THREE.Mesh(new THREE.BoxGeometry(0.26, 1.1, D), wallCreamMat);
+  leftTopBeam.position.set(-W / 2, H - 0.55, Z_MID);
   roomGroup.add(leftTopBeam);
 
   // Window pillars along left wall
-  for (let z = Z_FRONT + 0.5; z <= Z_BACK - 0.5; z += 3.2) {
-    const pillar = new THREE.Mesh(new THREE.BoxGeometry(0.28, H, 0.45), wallCreamMat);
+  for (let z = Z_FRONT + 0.6; z <= Z_BACK - 0.4; z += 3.8) {
+    const pillar = new THREE.Mesh(new THREE.BoxGeometry(0.32, H, 0.48), wallCreamMat);
     pillar.position.set(-W / 2, H / 2, z);
     roomGroup.add(pillar);
   }
 
-  // Golden glowing window panes + diagonal volumetric sunbeams!
+  // 6 Golden glowing window panes + diagonal volumetric sunbeams!
   const sunbeams = [];
-  for (let i = 0; i < 4; i++) {
-    const zPos = -5.7 + i * 3.2;
+  for (let i = 0; i < 6; i++) {
+    const zPos = -11.5 + i * 3.8;
     const glass = new THREE.Mesh(
-      new THREE.PlaneGeometry(2.7, 2.55),
-      new THREE.MeshBasicMaterial({ color: 0xffe49c, transparent: true, opacity: 0.55 })
+      new THREE.PlaneGeometry(3.3, 3.4),
+      new THREE.MeshBasicMaterial({ color: 0xffe49c, transparent: true, opacity: 0.54 })
     );
     glass.rotation.y = Math.PI / 2;
-    glass.position.set(-W / 2 + 0.08, 2.42, zPos);
+    glass.position.set(-W / 2 + 0.09, 2.95, zPos);
     roomGroup.add(glass);
 
-    // Window wooden sill
-    const sill = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.08, 2.85), woodMat);
-    sill.position.set(-W / 2 + 0.14, 1.16, zPos);
+    const sill = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.09, 3.45), woodMat);
+    sill.position.set(-W / 2 + 0.16, 1.22, zPos);
     roomGroup.add(sill);
 
-    // Diagonal golden sunbeam shaft
     const beamMat = new THREE.MeshBasicMaterial({
       color: 0xffdf85,
       transparent: true,
-      opacity: 0.12,
+      opacity: 0.11,
       side: THREE.DoubleSide,
       depthWrite: false,
       blending: THREE.AdditiveBlending,
     });
-    const beam = new THREE.Mesh(new THREE.PlaneGeometry(5.6, 2.4), beamMat);
-    beam.position.set(-2.9, 1.7, zPos + 0.4);
+    const beam = new THREE.Mesh(new THREE.PlaneGeometry(7.6, 3.0), beamMat);
+    beam.position.set(-6.2, 2.2, zPos + 0.5);
     beam.rotation.z = -0.48;
     beam.rotation.y = 0.18;
     roomGroup.add(beam);
     sunbeams.push(beam);
   }
 
-  // Chalkboard (Front Wall)
+  // Wide Double Chalkboard (Front Wall)
   const boardTex = createChalkboardTexture();
   const boardMesh = new THREE.Mesh(
-    new THREE.BoxGeometry(5.6, 2.2, 0.08),
+    new THREE.BoxGeometry(8.2, 2.55, 0.09),
     new THREE.MeshLambertMaterial({ map: boardTex })
   );
-  boardMesh.position.set(0, 2.2, Z_FRONT + 0.06);
+  boardMesh.position.set(0, 2.45, Z_FRONT + 0.06);
   roomGroup.add(boardMesh);
 
-  // Wooden chalkboard frame & chalk tray
-  const tray = new THREE.Mesh(new THREE.BoxGeometry(5.8, 0.1, 0.24), darkWoodMat);
-  tray.position.set(0, 1.07, Z_FRONT + 0.16);
+  const tray = new THREE.Mesh(new THREE.BoxGeometry(8.4, 0.11, 0.26), darkWoodMat);
+  tray.position.set(0, 1.15, Z_FRONT + 0.17);
   roomGroup.add(tray);
 
-  const topTrim = new THREE.Mesh(new THREE.BoxGeometry(5.8, 0.1, 0.14), darkWoodMat);
-  topTrim.position.set(0, 3.33, Z_FRONT + 0.08);
+  const topTrim = new THREE.Mesh(new THREE.BoxGeometry(8.4, 0.11, 0.15), darkWoodMat);
+  topTrim.position.set(0, 3.76, Z_FRONT + 0.08);
   roomGroup.add(topTrim);
 
   // Wall clock above chalkboard
   const clockMesh = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.36, 0.36, 0.08, 28),
+    new THREE.CylinderGeometry(0.46, 0.46, 0.09, 28),
     new THREE.MeshLambertMaterial({ map: createClockTexture() })
   );
   clockMesh.rotation.x = Math.PI / 2;
-  clockMesh.position.set(0, 3.92, Z_FRONT + 0.08);
+  clockMesh.position.set(0, 4.55, Z_FRONT + 0.09);
   roomGroup.add(clockMesh);
 
   // Teacher Podium
-  const podium = new THREE.Mesh(new THREE.BoxGeometry(1.5, 1.02, 0.85), woodMat);
-  podium.position.set(2.3, 0.51, -6.15);
+  const podium = new THREE.Mesh(new THREE.BoxGeometry(1.75, 1.05, 0.92), woodMat);
+  podium.position.set(3.4, 0.525, -11.6);
   podium.castShadow = true;
   podium.receiveShadow = true;
   roomGroup.add(podium);
 
-  // Poster boards on right wall
-  const posterColors = [0xffb703, 0x8ecae6, 0xff9aa2, 0x95d5b2];
+  // Colorful art posters on right wall
+  const posterColors = [0xffb703, 0x8ecae6, 0xff9aa2, 0x95d5b2, 0xf4a261, 0xb8c0ff];
   posterColors.forEach((col, i) => {
     const poster = new THREE.Mesh(
-      new THREE.BoxGeometry(0.04, 1.0, 0.78),
+      new THREE.BoxGeometry(0.05, 1.25, 0.98),
       new THREE.MeshToonMaterial({ color: col })
     );
-    poster.position.set(W / 2 - 0.04, 2.35, -3.2 + i * 1.45);
+    poster.position.set(W / 2 - 0.05, 2.75, -8.2 + i * 2.3);
     roomGroup.add(poster);
   });
 
-  // Student Desks (3 columns x 3 rows) with collision AABBs
+  // Student Desks (4 columns x 4 rows = 16 desks with generous wide dash aisles!)
   const colliders = [];
   const bookPalette = [0x4ea8de, 0xf28482, 0x52b788, 0xf4a261, 0x9b5de5, 0xf6bd60];
-  const deskCols = [-3.1, 0, 3.1];
-  const deskRows = [-4.3, -2.0, 0.3];
+  const deskCols = [-6.4, -2.2, 2.2, 6.4];
+  const deskRows = [-8.8, -4.8, -0.8, 3.2];
 
   deskRows.forEach((z, rIdx) => {
     deskCols.forEach((x, cIdx) => {
-      // Leave slight open sightline right in front of player (player is at z = 3.1)
-      const desk = createDesk(woodMat, metalMat, bookPalette[(rIdx * 3 + cIdx) % bookPalette.length]);
+      const desk = createDesk(woodMat, metalMat, bookPalette[(rIdx * 4 + cIdx) % bookPalette.length]);
       desk.position.set(x, 0, z);
       roomGroup.add(desk);
 
@@ -456,25 +470,25 @@ export function buildClassroom(scene) {
   colliders.push({
     type: 'podium',
     box: new THREE.Box3(
-      new THREE.Vector3(2.3 - 0.78, 0, -6.15 - 0.45),
-      new THREE.Vector3(2.3 + 0.78, 1.05, -6.15 + 0.45)
+      new THREE.Vector3(3.4 - 0.9, 0, -11.6 - 0.48),
+      new THREE.Vector3(3.4 + 0.9, 1.08, -11.6 + 0.48)
     ),
   });
 
-  // Ceiling fans
+  // 3 Large Rotating Ceiling Fans
   const ceilingFans = [];
-  [-3.8, 0.4].forEach((fz) => {
+  [-8.5, -2.0, 4.5].forEach((fz) => {
     const fanGroup = new THREE.Group();
-    fanGroup.position.set(0, H - 0.35, fz);
-    const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.35, 10), metalMat);
-    stem.position.y = 0.16;
+    fanGroup.position.set(0, H - 0.42, fz);
+    const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.42, 10), metalMat);
+    stem.position.y = 0.2;
     fanGroup.add(stem);
 
     const bladesGroup = new THREE.Group();
     const bladeMat = new THREE.MeshToonMaterial({ color: 0xf7f2e7 });
     for (let b = 0; b < 3; b++) {
-      const blade = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.03, 1.15), bladeMat);
-      blade.position.z = 0.6;
+      const blade = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.035, 1.55), bladeMat);
+      blade.position.z = 0.8;
       const holder = new THREE.Group();
       holder.rotation.y = (b / 3) * Math.PI * 2;
       holder.add(blade);
@@ -485,33 +499,33 @@ export function buildClassroom(scene) {
     ceilingFans.push(bladesGroup);
   });
 
-  // Floating sunlit dust motes
-  const dustCount = 140;
+  // Floating sunlit dust motes across the larger hall
+  const dustCount = 240;
   const dustGeo = new THREE.BufferGeometry();
   const dustPos = new Float32Array(dustCount * 3);
   for (let i = 0; i < dustCount; i++) {
-    dustPos[i * 3] = (Math.random() - 0.5) * (W - 1.2);
+    dustPos[i * 3] = (Math.random() - 0.5) * (W - 1.5);
     dustPos[i * 3 + 1] = 0.5 + Math.random() * (H - 1.0);
     dustPos[i * 3 + 2] = Z_FRONT + 0.8 + Math.random() * (D - 2.0);
   }
   dustGeo.setAttribute('position', new THREE.BufferAttribute(dustPos, 3));
   const dustMat = new THREE.PointsMaterial({
     color: 0xfff1c1,
-    size: 0.065,
+    size: 0.075,
     transparent: true,
-    opacity: 0.72,
+    opacity: 0.7,
     depthWrite: false,
   });
   const dustPoints = new THREE.Points(dustGeo, dustMat);
   roomGroup.add(dustPoints);
 
   const bounds = {
-    minX: -W / 2 + 0.25,
-    maxX: W / 2 - 0.25,
+    minX: -W / 2 + 0.3,
+    maxX: W / 2 - 0.3,
     minY: 0.08,
-    maxY: H - 0.2,
-    minZ: Z_FRONT + 0.22,
-    maxZ: Z_BACK - 0.25,
+    maxY: H - 0.25,
+    minZ: Z_FRONT + 0.25,
+    maxZ: Z_BACK - 0.7,
   };
 
   function update(dt, elapsed) {

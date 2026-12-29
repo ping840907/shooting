@@ -162,12 +162,20 @@ export class TargetManager {
 
   _spawnCardboardClassmates() {
     const spots = [
-      { x: -3.1, z: -4.85, baseY: 0.72, swayAmp: 0.32, swaySpeed: 1.3 },
-      { x: 0.0, z: -5.45, baseY: 0.72, swayAmp: 0.55, swaySpeed: 1.05 },
-      { x: 2.3, z: -6.25, baseY: 0.98, swayAmp: 0.26, swaySpeed: 1.45 },
-      { x: -3.1, z: -2.55, baseY: 0.72, swayAmp: 0.28, swaySpeed: 1.55 },
-      { x: 3.1, z: -2.55, baseY: 0.72, swayAmp: 0.28, swaySpeed: 1.25 },
-      { x: 0.0, z: -2.55, baseY: 0.72, swayAmp: 0.42, swaySpeed: 1.15 },
+      // Front chalkboard / podium zone
+      { x: -4.2, z: -11.4, baseY: 0.72, swayAmp: 0.55, swaySpeed: 1.15 },
+      { x: 0.0, z: -11.8, baseY: 0.72, swayAmp: 0.75, swaySpeed: 1.0 },
+      { x: 3.4, z: -11.65, baseY: 1.02, swayAmp: 0.35, swaySpeed: 1.35 },
+      // Mid-front desk rows
+      { x: -6.4, z: -7.9, baseY: 0.72, swayAmp: 0.42, swaySpeed: 1.35 },
+      { x: -2.2, z: -5.4, baseY: 0.72, swayAmp: 0.52, swaySpeed: 1.2 },
+      { x: 6.4, z: -7.9, baseY: 0.72, swayAmp: 0.42, swaySpeed: 1.25 },
+      // Mid-center & flanks (great for both ranged shots and dog flanking!)
+      { x: 2.2, z: -1.4, baseY: 0.72, swayAmp: 0.55, swaySpeed: 1.1 },
+      { x: -6.4, z: -1.4, baseY: 0.72, swayAmp: 0.45, swaySpeed: 1.4 },
+      // Near-mid desks (quick dog melee test targets & close cover!)
+      { x: -2.2, z: 2.6, baseY: 0.72, swayAmp: 0.38, swaySpeed: 1.3 },
+      { x: 6.4, z: 2.6, baseY: 0.72, swayAmp: 0.4, swaySpeed: 1.2 },
     ];
 
     spots.forEach((spot, idx) => {
@@ -256,7 +264,7 @@ export class TargetManager {
         downTimer: 0,
         markTimer: 0,
         flashTimer: 0,
-        throwCooldown: 4 + idx * 1.7,
+        throwCooldown: 5 + idx * 1.9,
         points: 100,
       };
       cardMesh.userData.target = targetObj;
@@ -266,8 +274,9 @@ export class TargetManager {
 
   _spawnPaperAirplanes() {
     [
-      { radiusX: 3.6, radiusZ: 2.4, centerZ: -3.2, height: 3.15, speed: 0.85, phase: 0 },
-      { radiusX: 2.8, radiusZ: 2.0, centerZ: -4.2, height: 3.6, speed: -1.05, phase: 2.5 },
+      { radiusX: 6.8, radiusZ: 5.0, centerZ: -4.8, height: 3.6, speed: 0.72, phase: 0 },
+      { radiusX: 5.5, radiusZ: 4.2, centerZ: -7.5, height: 4.2, speed: -0.88, phase: 2.3 },
+      { radiusX: 7.4, radiusZ: 4.6, centerZ: 0.2, height: 3.85, speed: 0.65, phase: 4.1 },
     ].forEach((cfg, idx) => {
       const plane = createPaperAirplaneMesh();
       this.scene.add(plane);

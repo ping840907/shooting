@@ -70,8 +70,8 @@ renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.08;
 
 const scene = new THREE.Scene();
-const camera = new THREE.PerspectiveCamera(66, window.innerWidth / window.innerHeight, 0.08, 60);
-const HOME_POS = new THREE.Vector3(0, 1.56, 3.15);
+const camera = new THREE.PerspectiveCamera(66, window.innerWidth / window.innerHeight, 0.08, 90);
+const HOME_POS = new THREE.Vector3(0, 1.56, 7.2);
 const DOG_EYE_HEIGHT = 1.12;
 const HUMAN_EYE_HEIGHT = 1.56;
 camera.position.copy(HOME_POS);
@@ -488,11 +488,11 @@ function fireInstantPrimary() {
     const empowered = state.dog.empoweredTimer > 0;
     const res = weapons.fireDogPrimary(empowered);
     if (empowered) state.dog.empoweredTimer = 0;
-    // Playful forward mini-hop when licking so dog closes distance smoothly!
+    // Subtle playful nibble-step when licking
     if (!res.hitAny && !state.dog.pounceActive) {
       const { forward } = getHorizontalBasis();
-      state.dog.hopVel.copy(forward).multiplyScalar(5.8);
-      state.dog.hopTimer = 0.14;
+      state.dog.hopVel.copy(forward).multiplyScalar(3.4);
+      state.dog.hopTimer = 0.1;
     }
   }
 }
@@ -619,7 +619,7 @@ document.getElementById('btn-start-play').addEventListener('click', () => {
   startScreen.classList.add('hidden');
   hud.classList.remove('hidden');
   hud.setAttribute('aria-hidden', 'false');
-  camera.position.set(0, state.activeChar === 'dog' ? DOG_EYE_HEIGHT : HUMAN_EYE_HEIGHT, 3.15);
+  camera.position.set(HOME_POS.x, state.activeChar === 'dog' ? DOG_EYE_HEIGHT : HUMAN_EYE_HEIGHT, HOME_POS.z);
   aimController.recenter();
   spawnComicPop('噹—噹—下課啦！', null, '#ffd166', 1.25);
 
@@ -934,7 +934,7 @@ function animate() {
       passiveBarFill.style.width = '0%';
     } else if (state.activeChar === 'chalky') {
       const markedCount = targetManager.targets.filter((t) => t.markTimer > 0 && t.downTimer <= 0).length;
-      passiveBarFill.style.width = `${Math.min(100, (markedCount / 6) * 100)}%`;
+      passiveBarFill.style.width = `${Math.min(100, (markedCount / 10) * 100)}%`;
     } else if (state.activeChar === 'bang') {
       passiveBarFill.style.width = `${Math.min(100, state.combo * 14)}%`;
     } else {

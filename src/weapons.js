@@ -108,7 +108,7 @@ export class WeaponSystem {
 
     const start = this.viewmodels.getMuzzleWorldPos(this.camera);
     const dir = this._getAimDir();
-    const speed = 15 + charge * 22;
+    const speed = 18 + charge * 26;
     const damage = 26 + charge * 48;
 
     const bandMesh = new THREE.Mesh(
@@ -124,10 +124,10 @@ export class WeaponSystem {
       mesh: bandMesh,
       pos: start.clone(),
       vel: dir.multiplyScalar(speed),
-      gravity: Math.max(1.5, 8.5 - charge * 6.5),
+      gravity: Math.max(1.2, 7.8 - charge * 6.0),
       damage,
       bouncesLeft: 0,
-      life: 2.8,
+      life: 3.8,
       comic: charge > 0.75 ? '超強啪！！' : '啪！',
       color: '#ff9f43',
     });
@@ -364,8 +364,8 @@ export class WeaponSystem {
     eraserGroup.position.copy(start);
     this.scene.add(eraserGroup);
 
-    const vel = dir.multiplyScalar(13.5);
-    vel.y += 2.4;
+    const vel = dir.multiplyScalar(17.5);
+    vel.y += 3.0;
 
     this.projectiles.push({
       kind: 'eraser',
@@ -375,7 +375,7 @@ export class WeaponSystem {
       gravity: 11.5,
       damage: 25,
       bouncesLeft: 0,
-      life: 1.5,
+      life: 2.2,
       comic: '拍拍！',
       color: '#ffffff',
     });
@@ -390,19 +390,18 @@ export class WeaponSystem {
     this.viewmodels.triggerFireRecoil(0.16);
 
     const dir = this._getAimDir();
-    // Intersect aim ray with classroom floor or place 5m ahead
-    let targetZ = Math.max(-6.4, Math.min(1.5, this.camera.position.z + dir.z * 5.8));
-    let targetX = THREE.MathUtils.clamp(this.camera.position.x + dir.x * 5.8, -3.5, 3.5);
+    let targetZ = Math.max(-12.5, Math.min(6.0, this.camera.position.z + dir.z * 8.5));
+    let targetX = THREE.MathUtils.clamp(this.camera.position.x + dir.x * 8.5, -7.5, 7.5);
     const linePos = new THREE.Vector3(targetX, 0.08, targetZ);
 
     const barrierGroup = new THREE.Group();
     barrierGroup.position.copy(linePos);
     const bar = new THREE.Mesh(
-      new THREE.BoxGeometry(4.6, 0.05, 0.14),
+      new THREE.BoxGeometry(5.6, 0.05, 0.16),
       new THREE.MeshBasicMaterial({ color: 0xffe066, transparent: true, opacity: 0.95 })
     );
     const glowWall = new THREE.Mesh(
-      new THREE.PlaneGeometry(4.6, 1.35),
+      new THREE.PlaneGeometry(5.6, 1.45),
       new THREE.MeshBasicMaterial({
         color: 0x8ce0ff,
         transparent: true,
@@ -411,7 +410,7 @@ export class WeaponSystem {
         depthWrite: false,
       })
     );
-    glowWall.position.y = 0.7;
+    glowWall.position.y = 0.72;
     barrierGroup.add(bar, glowWall);
     this.scene.add(barrierGroup);
 
@@ -426,7 +425,7 @@ export class WeaponSystem {
     for (const t of this.targets.targets) {
       if (t.downTimer > 0) continue;
       const tPos = this.targets.getWorldCenter(t);
-      if (tPos.distanceTo(linePos) < 3.4) {
+      if (tPos.distanceTo(linePos) < 3.8) {
         this._registerTargetHit(t, 38, tPos, '越線犯規！', '#ffe066', 8.0);
       }
     }
@@ -440,8 +439,8 @@ export class WeaponSystem {
     this.viewmodels.triggerEraserClap();
     this.aim.addShake(0.045);
 
-    this._spawnChalkSmokeCloud(new THREE.Vector3(-1.5, 1.6, -3.4), 2.7, 8.0, true);
-    this._spawnChalkSmokeCloud(new THREE.Vector3(1.6, 1.8, -4.1), 2.7, 8.0, true);
+    this._spawnChalkSmokeCloud(new THREE.Vector3(-3.4, 1.8, -5.2), 3.4, 8.0, true);
+    this._spawnChalkSmokeCloud(new THREE.Vector3(3.4, 2.0, -7.4), 3.4, 8.0, true);
     this.targets.markAll(9.0);
 
     for (const t of this.targets.targets) {
@@ -477,8 +476,8 @@ export class WeaponSystem {
         this._registerTargetHit(target, dmg, endPoint, word, '#7cd4ff');
       }
     } else {
-      endPoint = this.camera.position.clone().addScaledVector(this._getAimDir(), 16);
-      this.cb.onComicPop(isRapid ? '咻！' : '砰！', endPoint.clone().lerp(start, 0.72), '#7cd4ff', 0.85);
+      endPoint = this.camera.position.clone().addScaledVector(this._getAimDir(), 28);
+      this.cb.onComicPop(isRapid ? '咻！' : '砰！', endPoint.clone().lerp(start, 0.78), '#7cd4ff', 0.85);
     }
 
     const beamCol = combo >= 4 ? RAINBOW_COLORS[combo % RAINBOW_COLORS.length] : 0x5cc8ff;
@@ -514,7 +513,7 @@ export class WeaponSystem {
 
     const dir = this._getAimDir();
     const start = this.camera.position.clone().add(new THREE.Vector3(0, -0.14, 0)).addScaledVector(dir, 0.7);
-    const end = start.clone().addScaledVector(dir, 18);
+    const end = start.clone().addScaledVector(dir, 29);
 
     // Multi-layered rainbow comic laser!
     this._spawnBeamLine(start, end, 0xffffff, 0.14, 0.78);
@@ -544,14 +543,14 @@ export class WeaponSystem {
 
     const dir = this._getAimDir();
     const origin = this.camera.position.clone();
-    const lickCenter = origin.clone().addScaledVector(dir, 1.45);
-    lickCenter.y -= 0.1;
+    const lickCenter = origin.clone().addScaledVector(dir, 0.95);
+    lickCenter.y -= 0.08;
 
-    // Pink heart/bubble splash particles in front of muzzle!
-    this._spawnImpactParticles(lickCenter, 0xf28496, 8, 2.4, 0.36);
-    this._spawnImpactParticles(lickCenter, 0xffe066, 5, 2.2, 0.34);
+    // Pink heart/bubble splash particles right in front of muzzle!
+    this._spawnImpactParticles(lickCenter, 0xf28496, 8, 2.0, 0.34);
+    this._spawnImpactParticles(lickCenter, 0xffe066, 5, 1.8, 0.32);
 
-    // Hit closest target in generous melee cone (or very close around dog)
+    // Tight, true close-up melee lick range!
     let hitAny = false;
     const damage = dashEmpowered ? 54 : 36;
     const lickLines = ['舔！好癢啦！', '不要舔臉！', '口水攻擊！', '哈哈好癢！'];
@@ -563,16 +562,16 @@ export class WeaponSystem {
       const dist = toTarget.length();
       const dot = toTarget.normalize().dot(dir);
 
-      if ((dist < 4.1 && dot > 0.42) || dist < 2.2) {
+      if ((dist < 2.15 && dot > 0.56) || dist < 1.25) {
         const line = lickLines[Math.floor(Math.random() * lickLines.length)];
         this._registerTargetHit(t, damage, tPos, dashEmpowered ? '衝刺狂舔！！' : line, '#ff9aa2');
-        this._spawnImpactParticles(tPos, 0xf28496, 10, 3.2, 0.48);
+        this._spawnImpactParticles(tPos, 0xf28496, 10, 3.0, 0.45);
         hitAny = true;
       }
     }
 
     if (!hitAny) {
-      this.cb.onComicPop('舔！', lickCenter.clone().addScaledVector(dir, 0.8), '#ff9aa2', 0.88);
+      this.cb.onComicPop('舔！', lickCenter.clone().addScaledVector(dir, 0.45), '#ff9aa2', 0.85);
     }
 
     return { hitAny };
@@ -586,7 +585,7 @@ export class WeaponSystem {
 
     // Deflect any nearby paper wads during agile dash!
     for (const wad of this.targets.paperWads) {
-      if (!wad.bounced && wad.mesh.position.distanceTo(this.camera.position) < 2.1) {
+      if (!wad.bounced && wad.mesh.position.distanceTo(this.camera.position) < 2.0) {
         wad.bounced = true;
         wad.vel.multiplyScalar(-1.5);
         wad.vel.y = 3.0;
@@ -602,16 +601,16 @@ export class WeaponSystem {
     this._spawnImpactParticles(dustPos, 0xf2b450, 10, 3.2, 0.42);
     this._spawnRingWave(dustPos, 0xf2b450, 2.2, 0.34);
 
-    const popPos = this.camera.position.clone().addScaledVector(this._getAimDir(), 2.4);
+    const popPos = this.camera.position.clone().addScaledVector(this._getAimDir(), 2.2);
     this.cb.onComicPop(dirLabel, popPos, '#ffd166', 1.08);
   }
 
   triggerDogPounceLand(landPos, dashEmpowered = false) {
     sound.playDogPounceLand();
-    this.aim.addShake(0.045);
-    this._spawnRingWave(landPos, 0xea9a2b, 3.8, 0.48);
-    this._spawnRingWave(landPos, 0xf28496, 2.6, 0.38);
-    this._spawnImpactParticles(landPos.clone().add(new THREE.Vector3(0, 0.25, 0)), 0xffd166, 14, 4.4, 0.55);
+    this.aim.addShake(0.042);
+    this._spawnRingWave(landPos, 0xea9a2b, 2.4, 0.44);
+    this._spawnRingWave(landPos, 0xf28496, 1.75, 0.35);
+    this._spawnImpactParticles(landPos.clone().add(new THREE.Vector3(0, 0.25, 0)), 0xffd166, 12, 3.6, 0.5);
 
     let hitCount = 0;
     const damage = dashEmpowered ? 92 : 68;
@@ -619,7 +618,7 @@ export class WeaponSystem {
       if (t.downTimer > 0) continue;
       const tPos = this.targets.getWorldCenter(t);
       const horizDist = Math.hypot(tPos.x - landPos.x, tPos.z - landPos.z);
-      if (horizDist < 3.45 && Math.abs(tPos.y - landPos.y) < 3.0) {
+      if (horizDist < 2.15 && Math.abs(tPos.y - landPos.y) < 2.4) {
         this._registerTargetHit(t, damage, tPos, '撲倒！好重喔！', '#f2b450');
         hitCount++;
       }
@@ -637,7 +636,7 @@ export class WeaponSystem {
     this.zoomiesTick = 0;
     this.aim.addShake(0.032);
     this.viewmodels.triggerDogDash();
-    const popPos = this.camera.position.clone().addScaledVector(this._getAimDir(), 2.8);
+    const popPos = this.camera.position.clone().addScaledVector(this._getAimDir(), 2.5);
     this.cb.onComicPop('汪汪汪！暴風撒嬌！', popPos, '#ffd166', 1.32);
   }
 
@@ -683,7 +682,7 @@ export class WeaponSystem {
       }
     }
 
-    // Dog Zoomies frenzy auto-lick aura!
+    // Dog Zoomies frenzy auto-lick aura (tightened close-up radius)
     if (this.zoomiesTimer > 0) {
       this.zoomiesTimer -= dt;
       this.zoomiesTick = (this.zoomiesTick || 0) - dt;
@@ -691,16 +690,16 @@ export class WeaponSystem {
         this.zoomiesTick = 0.28;
         const dogPos = this.camera.position;
         this._spawnImpactParticles(
-          dogPos.clone().add(new THREE.Vector3((Math.random() - 0.5) * 1.2, -0.35, (Math.random() - 0.5) * 1.2)),
+          dogPos.clone().add(new THREE.Vector3((Math.random() - 0.5) * 1.1, -0.35, (Math.random() - 0.5) * 1.1)),
           Math.random() > 0.5 ? 0xf28496 : 0xffd166,
           4,
-          2.2,
+          2.0,
           0.35
         );
         for (const t of this.targets.targets) {
           if (t.downTimer > 0) continue;
           const tPos = this.targets.getWorldCenter(t);
-          if (Math.hypot(tPos.x - dogPos.x, tPos.z - dogPos.z) < 3.65) {
+          if (Math.hypot(tPos.x - dogPos.x, tPos.z - dogPos.z) < 2.15) {
             sound.playDogLick();
             this.viewmodels.triggerDogLick();
             this._registerTargetHit(t, 34, tPos, '愛心狂舔！好癢！', '#ff9aa2');
