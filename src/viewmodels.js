@@ -297,7 +297,20 @@ export class ViewmodelRig {
     tongueGroup.visible = false;
     group.add(tongueGroup);
 
-    return { group, leftPaw, rightPaw, tongueGroup };
+    // Golden intercept catch ring shimmering in front of snout when Catch stance is active
+    const catchAura = new THREE.Mesh(
+      new THREE.TorusGeometry(0.24, 0.016, 10, 24),
+      new THREE.MeshBasicMaterial({
+        color: 0xffd166,
+        transparent: true,
+        opacity: 0.72,
+      })
+    );
+    catchAura.position.set(0, -0.1, -0.68);
+    catchAura.visible = false;
+    group.add(catchAura);
+
+    return { group, leftPaw, rightPaw, tongueGroup, catchAura };
   }
 
   setCharacter(charId) {
@@ -350,6 +363,16 @@ export class ViewmodelRig {
 
   triggerDogPounce(duration = 0.46) {
     this.pounceTimer = duration;
+  }
+
+  setDogCatchVisual(active) {
+    this.models.dog.catchAura.visible = active;
+    this.dogCatchActive = active;
+  }
+
+  triggerDogChomp() {
+    this.chompTimer = 0.22;
+    this.recoil = 0.18;
   }
 
   setRunSpeed(speed) {
@@ -440,6 +463,7 @@ export class ViewmodelRig {
       const sprintAmp = this.dashAnimTimer > 0 ? 0.11 : (this.runSpeed > 0.3 ? 0.065 : 0.012);
 
       if (this.dashAnimTimer > 0) this.dashAnimTimer -= dt;
+      if (this.chompTimer > 0) this.chompTimer -= dt;
 
       if (this.pounceTimer > 0) {
         this.pounceTimer -= dt;
@@ -448,12 +472,25 @@ export class ViewmodelRig {
         m.rightPaw.position.set(0.24, -0.11, -0.62);
         m.leftPaw.rotation.x = 0.55;
         m.rightPaw.rotation.x = 0.55;
+      } else if (this.dogCatchActive) {
+        // Alert ready-to-catch crouch paws
+        const pulse = Math.sin(elapsed * 12) * 0.018;
+        m.leftPaw.position.set(-0.26, -0.24 + pulse, -0.58);
+        m.rightPaw.position.set(0.26, -0.24 - pulse, -0.58);
+        m.leftPaw.rotation.x = 0.28;
+        m.rightPaw.rotation.x = 0.28;
       } else {
         const wave = Math.sin(elapsed * sprintFreq);
         m.leftPaw.position.set(-0.29, -0.31 + wave * sprintAmp, -0.52 - wave * sprintAmp * 0.8);
         m.rightPaw.position.set(0.29, -0.31 - wave * sprintAmp, -0.52 + wave * sprintAmp * 0.8);
         m.leftPaw.rotation.x = THREE.MathUtils.lerp(m.leftPaw.rotation.x, wave * 0.18, dt * 14);
         m.rightPaw.rotation.x = THREE.MathUtils.lerp(m.rightPaw.rotation.x, -wave * 0.18, dt * 14);
+      }
+
+      if (m.catchAura.visible) {
+        m.catchAura.rotation.z += dt * 3.2;
+        const chompScale = this.chompTimer > 0 ? 1.35 : (1 + Math.sin(elapsed * 8) * 0.07);
+        m.catchAura.scale.setScalar(chompScale);
       }
 
       if (this.lickTimer > 0) {

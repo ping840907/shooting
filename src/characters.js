@@ -126,40 +126,40 @@ export const CHARACTERS = {
     id: 'dog',
     name: '校狗小黃',
     title: '三年二班榮譽校狗',
-    role: '全向衝刺 × 撲擊狂舔',
+    role: '全向飛撲 × 接招狂舔',
     color: '#d9822b',
     accentHex: 0xd9822b,
-    passiveName: '好動搖尾巴（360° 全向走位）',
-    passiveDesc: '支援 WASD／觸控搖桿在課桌間自由移動；雙段全向衝刺後短暫強化下一次撲擊與舔擊！',
+    passiveName: '好動搖尾巴（360° 飛撲充能）',
+    passiveDesc: '支援 WASD／方向盤控制 360° 走位與飛身撲擊方向；撲擊最多存 3 次，撲中返還 1 次！',
     fireLabel: '狂熱舔舔',
     fireIcon: '👅',
     skills: {
       primary: {
         name: '狂熱舔舔',
         comic: '舔！好癢啦！',
-        desc: '近身高速吐舌狂舔並小步貼近，噴出愛心泡泡讓對手笑到投降。',
+        desc: '近身（2.15m）高速吐舌狂舔，噴出愛心泡泡讓對手笑到投降。',
         cooldown: 0.28,
       },
       skill1: {
-        name: '全向閃電衝',
-        icon: '💨',
-        comic: '咻！汪！',
-        desc: '依移動方向 360° 水平極速衝刺（最多 2 層充能），撞飛紙團。',
-        cooldown: 2.8,
-        maxCharges: 2,
+        name: '全向飛撲',
+        icon: '🐾',
+        comic: '飛身撲擊！汪！',
+        desc: '朝移動方向 360° 飛撲（存 3 次），撲中返還 1 次。',
+        cooldown: 3.2,
+        maxCharges: 3,
       },
       skill2: {
-        name: '飛身撲擊',
-        icon: '🐾',
-        comic: '撲倒！好重喔！',
-        desc: '高躍猛撲落地炸開爪印衝擊波，撲中目標立刻返還 1 層衝刺！',
-        cooldown: 5.5,
+        name: '張嘴接住！',
+        icon: '🥏',
+        comic: '一口接住！無效！',
+        desc: '3.5 秒攔截姿態，接住對手射擊使其完全失效！',
+        cooldown: 8.5,
       },
       ult: {
         name: '暴風撒嬌',
         icon: '💛',
         comic: '汪汪汪！全場撒嬌！',
-        desc: '5.5 秒狗狗 Zoomies 大暴衝，極速穿梭自動狂舔身邊所有目標！',
+        desc: '5.5 秒狗狗 Zoomies 大暴衝，補滿 3 次飛撲並自動狂舔身旁目標！',
         cooldown: 15,
       },
     },
@@ -195,17 +195,17 @@ export function getDossierTabHtml(tab) {
           </tr>
           <tr>
             <td>武器與近戰</td>
-            <td><strong>橡皮筋、彩色粉筆、拍板擦煙霧、空氣手指槍、校狗撲擊與狂舔</strong></td>
+            <td><strong>橡皮筋、彩色粉筆、拍板擦煙霧、空氣手指槍、校狗飛撲與狂舔</strong></td>
           </tr>
           <tr>
-            <td>防彈盾牌</td>
-            <td><strong>「我有防護罩！」口頭無敵宣告</strong> — 手繪藍白粉筆線條空氣盾</td>
+            <td>防禦與反制</td>
+            <td><strong>「我有防護罩！」空氣盾 ＆ 校狗「張嘴接住！」直接把射擊接住令其失效</strong></td>
           </tr>
         </tbody>
       </table>
       <p>
-        在目前的互動原型裡，我們在三年二班午後教室中擺放了會躲在課桌後探頭的「紙板同學練習靶」與頭頂滑翔的「紙飛機標靶」，
-        切換到<strong>校狗小黃</strong>更能用 360° 全向水平衝刺親自穿梭課桌走道，貼臉飛撲狂舔！
+        在目前的互動原型裡，我們在三倍寬敞的午後大教室擺放了 10 個「紙板同學練習靶」與 3 架滑翔「紙飛機」，
+        切換到<strong>校狗小黃</strong>能用 3 層充能的 360° 全向飛身撲擊穿梭課桌走道，並開啟「張嘴接住！」把飛來的橡皮筋、粉筆與紙團一口攔截！
       </p>
     `;
   }
@@ -251,7 +251,7 @@ export function getDossierTabHtml(tab) {
           <text x="99" y="153" text-anchor="middle" font-weight="900" font-size="13" fill="#22262c">值日生小粉（煙霧）</text>
 
           <rect x="346" y="130" width="150" height="36" rx="10" fill="#fff6df" stroke="#22262c" stroke-width="2.5"/>
-          <text x="421" y="153" text-anchor="middle" font-weight="900" font-size="13" fill="#22262c">校狗小黃（全向衝刺）</text>
+          <text x="421" y="153" text-anchor="middle" font-weight="900" font-size="13" fill="#22262c">校狗小黃（全向飛撲）</text>
 
           <!-- Kai -> Bang -->
           <path d="M178 34 L340 34" stroke="#22262c" stroke-width="2.2" marker-end="url(#arr)"/>
@@ -268,11 +268,11 @@ export function getDossierTabHtml(tab) {
 
           <!-- Dog -> Bang -->
           <path d="M421 126 L421 58" stroke="#22262c" stroke-width="2.2" marker-end="url(#arr)"/>
-          <text x="472" y="96" text-anchor="middle" font-size="10.5" font-weight="700" fill="#d9822b">全向撲擊貼臉</text>
+          <text x="472" y="96" text-anchor="middle" font-size="10.5" font-weight="700" fill="#d9822b">接招＋全向貼臉</text>
 
           <!-- Chalky <-> Dog -->
           <path d="M178 148 L340 148" stroke="#22262c" stroke-width="2.2" marker-end="url(#arr)"/>
-          <text x="260" y="184" text-anchor="middle" font-size="11" font-weight="700" fill="#2d8a75">粉筆結界限走位 ／ 衝刺穿霧突襲</text>
+          <text x="260" y="184" text-anchor="middle" font-size="11" font-weight="700" fill="#2d8a75">粉筆結界限走位 ／ 張嘴接住板擦</text>
         </svg>
       </div>
     `;
@@ -280,15 +280,15 @@ export function getDossierTabHtml(tab) {
 
   if (tab === 'gyro') {
     return `
-      <h3>📱 瀏覽器陀螺儀 FPS ＋ 全向衝刺操控設計</h3>
+      <h3>📱 瀏覽器陀螺儀 FPS ＋ 全向飛撲操控設計</h3>
       <p>
         在瀏覽器端製作陀螺儀射擊最關鍵的是<strong>「坐著也能輕鬆瞄準，不暈眩、不飄移」</strong>，
-        並針對校狗小黃加入直覺的水平 360° 走位與衝刺控制：
+        並針對校狗小黃加入直覺的 360° 全向飛撲與張嘴接招控制：
       </p>
       <ul class="dossier-skill-list">
         <li><strong>雙平台感測器整合：</strong>自動偵測 iOS 13+ 的 <code>DeviceOrientationEvent.requestPermission()</code> 使用者手勢授權流程，Android 裝置則可直接啟動。</li>
         <li><strong>任意坐姿一鍵校準 (Recenter)：</strong>點擊上方「🎯 校準」或按 <code>R</code>，系統會將你當下握持手機的角度重設為教室正前方 (0°, 0°)。</li>
-        <li><strong>校狗 360° 水平全向衝刺：</strong>電腦端用 <code>WASD</code>／方向鍵決定方向並按 <code>Q / Shift</code> 雙段衝刺；手機端自動顯示左下角觸控方向盤，拖曳同時搭配陀螺儀轉頭瞄準，輕鬆穿梭課桌椅！</li>
+        <li><strong>校狗 360° 全向飛身撲擊：</strong>電腦端用 <code>WASD</code>／方向鍵決定方向並按 <code>Q / Shift</code> 施放（3 層充能）；手機端自動顯示左下角觸控方向盤，拖曳同時搭配陀螺儀轉頭瞄準，隨時可按 <code>E</code> 張嘴接住射擊！</li>
         <li><strong>電腦與平板無縫相容：</strong>沒有陀螺儀時自動支援滑鼠 Pointer Lock 第一人稱瞄準，也支援直接按住畫面拖曳轉向。</li>
       </ul>
     `;

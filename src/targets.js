@@ -385,29 +385,77 @@ export class TargetManager {
   }
 
   _spawnPaperWad(origin, playerPos) {
-    const geo = new THREE.DodecahedronGeometry(0.11, 0);
-    const mat = new THREE.MeshToonMaterial({ color: 0xfffef5 });
-    const mesh = new THREE.Mesh(geo, mat);
+    const roll = Math.random();
+    let mesh;
+    let label = '紙團';
+    let speed = 6.2;
+
+    if (roll < 0.36) {
+      mesh = new THREE.Mesh(
+        new THREE.TorusGeometry(0.09, 0.022, 8, 16),
+        new THREE.MeshToonMaterial({ color: 0xf48c06 })
+      );
+      label = '橡皮筋';
+      speed = 8.4;
+    } else if (roll < 0.7) {
+      mesh = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.032, 0.032, 0.24, 10),
+        new THREE.MeshToonMaterial({ color: Math.random() > 0.5 ? 0xff9aa2 : 0xffe066 })
+      );
+      label = '粉筆';
+      speed = 7.6;
+    } else {
+      mesh = new THREE.Mesh(
+        new THREE.DodecahedronGeometry(0.12, 0),
+        new THREE.MeshToonMaterial({ color: 0xfffef5 })
+      );
+      label = '紙團';
+      speed = 6.6;
+    }
+
     mesh.position.copy(origin);
     this.scene.add(mesh);
 
     const dir = playerPos.clone().sub(origin);
     const dist = dir.length();
     dir.normalize();
-    const speed = 5.4;
     const travelTime = dist / speed;
     const vel = dir.multiplyScalar(speed);
-    vel.y += 0.5 * 4.2 * travelTime; // soft lob arc
+    vel.y += 0.5 * 4.2 * travelTime; // soft lob arc aimed at player
 
     this.paperWads.push({
       mesh,
       vel,
-      life: 4.0,
+      label,
+      life: 4.8,
       bounced: false,
     });
   }
 
-  update(dt, elapsed, playerPos, isPlaying, shieldActive) {
+  /**
+   * Prompts the nearest upright cardboard classmate to fire a playful mock shot
+   * so players testing Catch/Shield in solo prototype immediately get a shot to intercept!
+   */
+  triggerPromptShot(playerPos) {
+    let best = null;
+    let bestDist = Infinity;
+    for (const t of this.targets) {
+      if (t.kind !== 'cardboard' || t.downTimer > 0) continue;
+      const pos = this.getWorldCenter(t);
+      const d = pos.distanceTo(playerPos);
+      if (d > 2.2 && d < bestDist) {
+        bestDist = d;
+        best = t;
+      }
+    }
+    if (best) {
+      const startPos = this.getWorldCenter(best);
+      startPos.y += 0.28;
+      this._spawnPaperWad(startPos, playerPos);
+    }
+  }
+
+  update(dt, elapsed, playerPos, isPlaying, shieldActive, catchActive = false) {
     for (const t of this.targets) {
       if (t.markTimer > 0) {
         t.markTimer -= dt;
@@ -421,10 +469,8 @@ export class TargetManager {
       if (t.kind === 'cardboard') {
         if (t.downTimer > 0) {
           t.downTimer -= dt;
-          // Flip cardboard backward flat
           t.boardPivot.rotation.x = THREE.MathUtils.lerp(t.boardPivot.rotation.x, -Math.PI / 2.1, dt * 10);
           if (t.downTimer <= 0) {
-            // Pop back up!
             t.vibe = t.maxVibe;
             t.frontMat.map = t.normalTex;
             t.frontMat.needsUpdate = true;
@@ -433,14 +479,12 @@ export class TargetManager {
             t.barFill.material.color.setHex(0x52b788);
           }
         } else {
-          // Upright + gentle peeking sway
           const recoilTilt = t.flashTimer > 0 ? -0.26 : 0;
           t.boardPivot.rotation.x = THREE.MathUtils.lerp(t.boardPivot.rotation.x, recoilTilt, dt * 12);
           t.pivot.position.x = t.baseX + Math.sin(elapsed * t.swaySpeed + t.phase) * t.swayAmp;
           const peekY = Math.sin(elapsed * 0.9 + t.phase * 1.7) * 0.14;
           t.pivot.position.y = t.baseY + peekY;
 
-          // Occasionally toss a harmless paper wad for fun (and to test Bang's shield!)
           if (isPlaying) {
             t.throwCooldown -= dt;
             if (t.throwCooldown <= 0) {
@@ -452,7 +496,6 @@ export class TargetManager {
           }
         }
       } else {
-        // Paper airplane gliding loop
         if (t.downTimer > 0) {
           t.downTimer -= dt;
           t.pivot.position.y -= dt * 1.6;
@@ -476,7 +519,7 @@ export class TargetManager {
       }
     }
 
-    // Update incoming harmless paper wads
+    // Update incoming mock shots (rubber bands, chalk, paper wads)
     for (let i = this.paperWads.length - 1; i >= 0; i--) {
       const wad = this.paperWads[i];
       wad.life -= dt;
@@ -486,18 +529,23 @@ export class TargetManager {
       wad.mesh.rotation.y += dt * 6;
 
       const distToPlayer = wad.mesh.position.distanceTo(playerPos);
-      if (!wad.bounced && distToPlayer < 1.25) {
-        if (shieldActive) {
-          // Bounce right back with imaginary forcefield!
+      if (!wad.bounced) {
+        if (catchActive && distToPlayer < 2.75) {
+          // School Dog Mouth Catch: cleanly catch & nullify shot so it has zero effect!
+          if (this.onPaperWadHitPlayer) {
+            this.onPaperWadHitPlayer('caught', wad.mesh.position.clone(), wad.label);
+          }
+          wad.life = 0;
+        } else if (shieldActive && distToPlayer < 1.35) {
           wad.bounced = true;
           wad.vel.multiplyScalar(-1.6);
           wad.vel.y = Math.abs(wad.vel.y) + 2.5;
           if (this.onPaperWadHitPlayer) {
-            this.onPaperWadHitPlayer('blocked', wad.mesh.position.clone());
+            this.onPaperWadHitPlayer('blocked', wad.mesh.position.clone(), wad.label);
           }
         } else if (distToPlayer < 0.72) {
           if (this.onPaperWadHitPlayer) {
-            this.onPaperWadHitPlayer('bonk', wad.mesh.position.clone());
+            this.onPaperWadHitPlayer('bonk', wad.mesh.position.clone(), wad.label);
           }
           wad.life = 0;
         }

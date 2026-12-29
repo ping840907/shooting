@@ -577,35 +577,39 @@ export class WeaponSystem {
     return { hitAny };
   }
 
-  triggerDogDashFX(worldDir, dirLabel = '咻！汪！') {
-    sound.playDogDash();
-    sound.playDogBark(false);
-    this.viewmodels.triggerDogDash();
-    this.aim.addShake(0.018);
+  castDogCatch() {
+    // 3.5s active Mouth Catch stance: intercepts & completely nullifies incoming shots!
+    sound.playDogCatchReady();
+    this.dogCatchTimer = 3.5;
+    this.viewmodels.setDogCatchVisual(true);
+    if (this.cb.onCatchChange) this.cb.onCatchChange(true);
 
-    // Deflect any nearby paper wads during agile dash!
-    for (const wad of this.targets.paperWads) {
-      if (!wad.bounced && wad.mesh.position.distanceTo(this.camera.position) < 2.0) {
-        wad.bounced = true;
-        wad.vel.multiplyScalar(-1.5);
-        wad.vel.y = 3.0;
-        sound.playShieldBounce();
-        this.cb.onScore(35, false);
-        this.cb.onComicPop('閃開紙團！+35', wad.mesh.position.clone(), '#ffe066', 0.95);
-      }
-    }
-
-    // Golden paw dust burst at takeoff spot
-    const dustPos = this.camera.position.clone();
-    dustPos.y = 0.25;
-    this._spawnImpactParticles(dustPos, 0xf2b450, 10, 3.2, 0.42);
-    this._spawnRingWave(dustPos, 0xf2b450, 2.2, 0.34);
+    // Prompt a nearby cardboard target to toss a mock shot so solo testers can catch right away!
+    this.targets.triggerPromptShot(this.camera.position);
 
     const popPos = this.camera.position.clone().addScaledVector(this._getAimDir(), 2.2);
-    this.cb.onComicPop(dirLabel, popPos, '#ffd166', 1.08);
+    this.cb.onComicPop('張嘴接住！來吧！', popPos, '#ffd166', 1.2);
   }
 
-  triggerDogPounceLand(landPos, dashEmpowered = false) {
+  cancelDogCatch() {
+    if (this.dogCatchTimer > 0) {
+      this.dogCatchTimer = 0;
+      this.viewmodels.setDogCatchVisual(false);
+      if (this.cb.onCatchChange) this.cb.onCatchChange(false);
+    }
+  }
+
+  isDogCatchActive() {
+    return (this.dogCatchTimer || 0) > 0;
+  }
+
+  spawnCatchBurst(pos) {
+    this._spawnImpactParticles(pos, 0xffd166, 12, 3.4, 0.45);
+    this._spawnImpactParticles(pos, 0xf28496, 6, 2.6, 0.4);
+    this._spawnRingWave(pos, 0xffd166, 1.8, 0.32);
+  }
+
+  triggerDogPounceLand(landPos) {
     sound.playDogPounceLand();
     this.aim.addShake(0.042);
     this._spawnRingWave(landPos, 0xea9a2b, 2.4, 0.44);
@@ -613,7 +617,7 @@ export class WeaponSystem {
     this._spawnImpactParticles(landPos.clone().add(new THREE.Vector3(0, 0.25, 0)), 0xffd166, 12, 3.6, 0.5);
 
     let hitCount = 0;
-    const damage = dashEmpowered ? 92 : 68;
+    const damage = 72;
     for (const t of this.targets.targets) {
       if (t.downTimer > 0) continue;
       const tPos = this.targets.getWorldCenter(t);
@@ -679,6 +683,16 @@ export class WeaponSystem {
       if (this.shieldTimer <= 0) {
         this.viewmodels.setShieldVisual(false);
         this.cb.onShieldChange(false);
+      }
+    }
+
+    // School Dog Mouth Catch timer
+    if (this.dogCatchTimer > 0) {
+      this.dogCatchTimer -= dt;
+      if (this.dogCatchTimer <= 0) {
+        this.dogCatchTimer = 0;
+        this.viewmodels.setDogCatchVisual(false);
+        if (this.cb.onCatchChange) this.cb.onCatchChange(false);
       }
     }
 
