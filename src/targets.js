@@ -2,11 +2,11 @@ import * as THREE from 'three';
 
 const CLASSMATE_STYLES = [
   { name: '紙板小明', shirt: '#4ea8de', hat: '#ffd166', line: '算你贏啦！' },
-  { name: '紙板美美', shirt: '#f28482', hat: '#f6bd60', line: '被點到了！' },
+  { name: '紙板小粉', shirt: '#2d8a75', hat: '#ffffff', line: '霧裡不算啦！', isChalkyTarget: true },
   { name: '紙板阿胖', shirt: '#52b788', hat: '#ff9f1c', line: '哎呀犯規！' },
   { name: '紙板班長', shirt: '#7b8cde', hat: '#e76f51', line: '好準喔！' },
-  { name: '紙板眼鏡仔', shirt: '#f4a261', hat: '#2a9d8f', line: '投降投降！' },
-  { name: '紙板值日生', shirt: '#e56b6f', hat: '#8ecae6', line: '太強了吧！' },
+  { name: '紙板美美', shirt: '#f28482', hat: '#f6bd60', line: '被點到了！' },
+  { name: '紙板小粉', shirt: '#2d8a75', hat: '#ffe066', line: '煙這麼大輸一半！', isChalkyTarget: true },
 ];
 
 function createCardboardTexture(style, tagged = false) {
@@ -244,6 +244,7 @@ export class TargetManager {
         kind: 'cardboard',
         name: style.name,
         tagOutLine: style.line,
+        isChalkyTarget: Boolean(style.isChalkyTarget),
         pivot,
         boardPivot,
         cardMesh,
@@ -358,7 +359,8 @@ export class TargetManager {
     if (target.downTimer > 0) return { hit: false, taggedOut: false };
 
     const bonus = target.markTimer > 0 ? 1.25 : 1;
-    target.vibe = Math.max(0, target.vibe - amount * bonus);
+    const denyMult = options.denyHalf ? 0.5 : 1;
+    target.vibe = Math.max(0, target.vibe - amount * bonus * denyMult);
     target.flashTimer = 0.16;
 
     if (options.markDuration) {
@@ -378,10 +380,23 @@ export class TargetManager {
         target.frontMat.map = target.taggedTex;
         target.frontMat.needsUpdate = true;
       }
-      return { hit: true, taggedOut: true, points: target.points, line: target.tagOutLine };
+      const pts = Math.max(1, Math.round(target.points * denyMult));
+      return {
+        hit: true,
+        taggedOut: true,
+        points: pts,
+        line: target.tagOutLine,
+        deniedHalf: Boolean(options.denyHalf),
+      };
     }
 
-    return { hit: true, taggedOut: false, points: Math.round(amount * 0.4) };
+    const pts = Math.max(1, Math.round(amount * 0.4 * denyMult));
+    return {
+      hit: true,
+      taggedOut: false,
+      points: pts,
+      deniedHalf: Boolean(options.denyHalf),
+    };
   }
 
   _spawnPaperWad(origin, playerPos) {

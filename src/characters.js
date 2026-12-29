@@ -47,8 +47,8 @@ export const CHARACTERS = {
     role: '粉筆標記 × 煙霧控場',
     color: '#2d8a75',
     accentHex: 0x2d8a75,
-    passiveName: '粉筆灰偵測（穿霧標記）',
-    passiveDesc: '彩色粉筆命中會留下發光標記，即使在板擦煙霧裡也能一眼看穿目標位置！',
+    passiveName: '粉筆偵測 × 霧中不認帳（輸一半）',
+    passiveDesc: '粉筆命中留穿霧標記；小粉在煙霧中被擊中時可不認帳，氣勢損失與對手得分皆減半！',
     fireLabel: '粉筆飛鏢',
     fireIcon: '🖍️',
     skills: {

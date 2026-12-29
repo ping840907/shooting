@@ -167,6 +167,11 @@ const targetManager = new TargetManager(scene, (result, worldPos, shotLabel = '�
     state.score += 50;
     hudScore.textContent = String(state.score);
     spawnComicPop(`防護罩彈開${shotLabel}！+50`, worldPos, '#5cc8ff', 1.15);
+  } else if (state.activeChar === 'chalky' && weapons && weapons.isPlayerInSmoke()) {
+    // Chalky Smoke Denial: refuse to admit the hit while inside chalk smoke (half impact)!
+    aimController.addShake(0.01);
+    sound.playChalkDeny();
+    spawnComicPop(`霧裡不認帳！只輸一半！`, null, '#e5f6f2', 1.12);
   } else {
     aimController.addShake(0.025);
     sound.playChalkHit();
@@ -199,8 +204,13 @@ weapons = new WeaponSystem(
       hitmarker.classList.add('is-hit');
     },
     onSmokeDepth: (depth) => {
-      smokeOverlay.classList.toggle('is-active', depth > 0.12);
+      const active = depth > 0.12;
+      smokeOverlay.classList.toggle('is-active', active);
       smokeOverlay.style.opacity = depth > 0.05 ? String(Math.min(0.85, depth)) : '0';
+      const banner = document.getElementById('smoke-banner');
+      if (banner) {
+        banner.classList.toggle('hidden', !(active && state.activeChar === 'chalky'));
+      }
     },
     onShieldChange: (active) => {
       shieldOverlay.classList.toggle('is-active', active);
@@ -387,7 +397,7 @@ function selectCharacter(charId) {
   if (aimTip) {
     const tips = {
       kai: '拖曳或雙擊鎖定瞄準｜長按空白鍵／開火鍵蓄力拉滿橡皮筋｜Q・E・F 施放技能',
-      chalky: '拖曳或雙擊鎖定瞄準｜粉筆命中可穿霧標記目標｜Q 丟板擦煙幕・E 畫結界・F 暴風雪',
+      chalky: '拖曳或雙擊鎖定瞄準｜粉筆穿霧標記・煙霧中被打不認帳（輸一半）｜Q 煙幕・E 結界・F 暴風雪',
       bang: '拖曳或雙擊鎖定瞄準｜零延遲「砰！」手指槍｜Q 雙指連發・E 我有防護罩・F 手指砲',
       dog: 'WASD／方向盤定方向｜Q 或 Shift 360° 飛身撲擊（3 次）｜E 張嘴接住射擊｜左鍵狂熱舔舔',
     };

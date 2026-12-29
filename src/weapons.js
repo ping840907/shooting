@@ -81,11 +81,44 @@ export class WeaponSystem {
     this.tempEffects.push({ kind: 'beam', mesh, life, maxLife: life });
   }
 
+  isPointInSmoke(pos) {
+    for (const cloud of this.smokeClouds) {
+      const horiz = Math.hypot(pos.x - cloud.center.x, pos.z - cloud.center.z);
+      if (horiz <= cloud.radius + 1.45 && Math.abs(pos.y - cloud.center.y) <= cloud.radius + 1.5) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  isPlayerInSmoke() {
+    for (const cloud of this.smokeClouds) {
+      if (cloud.center.distanceTo(this.camera.position) < cloud.radius + 3.2) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   _registerTargetHit(target, damage, worldPos, comicWord, comicColor, markDuration = 0) {
-    const res = this.targets.applyHit(target, damage, { markDuration });
+    const denyHalf = Boolean(target.isChalkyTarget && this.isPointInSmoke(worldPos));
+    const res = this.targets.applyHit(target, damage, { markDuration, denyHalf });
     if (!res.hit) return;
 
     this.cb.onHitmarker();
+    if (res.deniedHalf) {
+      sound.playChalkDeny();
+      this.cb.onScore(res.points, res.taggedOut);
+      const label = res.taggedOut
+        ? `霧裡不認帳！只輸一半 +${res.points}`
+        : `煙霧不認帳！分數減半（輸一半）`;
+      this.cb.onComicPop(label, worldPos, '#e5f6f2', res.taggedOut ? 1.22 : 1.08);
+      if (res.taggedOut) {
+        this._spawnImpactParticles(worldPos, 0x5de0c0, 14, 3.8, 0.7);
+      }
+      return;
+    }
+
     if (res.taggedOut) {
       sound.playTargetTagOut();
       this.cb.onScore(res.points, true);

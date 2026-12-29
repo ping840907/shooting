@@ -482,6 +482,25 @@ class SoundEngine {
     osc.start(now);
     osc.stop(now + 0.22);
   }
+
+  playChalkDeny() {
+    // Cheeky playful "不算啦！輸一半！" double-bounce tone
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    [520, 390, 620].forEach((freq, i) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(freq, now + i * 0.065);
+      gain.gain.setValueAtTime(0.15, now + i * 0.065);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + i * 0.065 + 0.14);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now + i * 0.065);
+      osc.stop(now + i * 0.065 + 0.15);
+    });
+  }
 }
 
 export const sound = new SoundEngine();
