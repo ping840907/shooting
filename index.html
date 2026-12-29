@@ -1,0 +1,253 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>下課十分鐘：想像力特攻隊｜教室陀螺儀第一人稱射擊原型</title>
+  <meta name="description" content="在瀏覽器裡實現童年教室想像力大對決！支援手機陀螺儀瞄準的 3D 卡通風格第一人稱射擊原型：橡皮筋神射手、粉筆板擦煙霧師、中二手指槍三位角色立即試玩。" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@600;700&family=Noto+Sans+TC:wght@400;500;700;900&display=swap" rel="stylesheet" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='32' r='28' fill='%231f4b39' stroke='%2322262c' stroke-width='4'/%3E%3Ccircle cx='32' cy='32' r='16' fill='none' stroke='%23faf4e6' stroke-width='4'/%3E%3Ccircle cx='32' cy='32' r='6' fill='%23f3b334'/%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="/src/styles.css" />
+</head>
+<body>
+  <!-- 3D Classroom Viewport -->
+  <div id="viewport">
+    <canvas id="game-canvas" aria-label="三年二班 3D 教室互動射擊場景"></canvas>
+    <div id="smoke-overlay" aria-hidden="true"></div>
+    <div id="shield-overlay" aria-hidden="true">
+      <div class="shield-ring"></div>
+      <span class="shield-banner">我有防護罩！無敵防禦中</span>
+    </div>
+    <div id="comic-layer" aria-hidden="true"></div>
+  </div>
+
+  <!-- Start / Character Selection Overlay -->
+  <main id="start-screen" class="overlay-screen">
+    <div class="notebook-sheet">
+      <header class="sheet-header">
+        <div class="class-plate">三年二班・下課十分鐘</div>
+        <h1 class="game-title">想像力特攻隊</h1>
+        <p class="game-subtitle">
+          不傷人的童年教室陀螺儀 FPS 原型 — 抓起橡皮筋、粉筆板擦或比出手指槍，在午後教室展開腦補對決！
+        </p>
+      </header>
+
+      <section class="roster-grid" aria-label="選擇出戰角色">
+        <button type="button" class="hero-card is-selected" data-char="kai" id="select-kai">
+          <div class="hero-emblem emblem-kai" aria-hidden="true">
+            <svg viewBox="0 0 64 64" fill="none">
+              <circle cx="32" cy="32" r="28" fill="#FFF3E0" stroke="#23262B" stroke-width="3"/>
+              <path d="M16 38 C22 20, 44 18, 50 30 C54 38, 42 48, 28 45 C18 43, 14 42, 16 38Z" stroke="#EA5B2B" stroke-width="5" stroke-linecap="round"/>
+              <path d="M24 31 L44 26" stroke="#F4A226" stroke-width="3.5" stroke-linecap="round" stroke-dasharray="4 4"/>
+              <circle cx="46" cy="25" r="4" fill="#EA5B2B"/>
+            </svg>
+          </div>
+          <div class="hero-meta">
+            <span class="hero-role">蓄力狙擊 × 反彈</span>
+            <h2 class="hero-name">彈指阿凱</h2>
+            <p class="hero-desc">長按拉滿橡皮筋狙擊，木尺五連發與黑板牆面二次反彈。</p>
+          </div>
+        </button>
+
+        <button type="button" class="hero-card" data-char="chalky" id="select-chalky">
+          <div class="hero-emblem emblem-chalky" aria-hidden="true">
+            <svg viewBox="0 0 64 64" fill="none">
+              <circle cx="32" cy="32" r="28" fill="#E6F4F1" stroke="#23262B" stroke-width="3"/>
+              <rect x="15" y="32" width="26" height="14" rx="3" transform="rotate(-14 15 32)" fill="#C68B59" stroke="#23262B" stroke-width="2.5"/>
+              <rect x="17" y="40" width="25" height="6" rx="2" transform="rotate(-14 17 40)" fill="#3B4248"/>
+              <circle cx="44" cy="24" r="7" fill="#FFFFFF" stroke="#23262B" stroke-width="2"/>
+              <circle cx="50" cy="31" r="5" fill="#F6F8F9" stroke="#23262B" stroke-width="2"/>
+              <path d="M36 18 L48 14" stroke="#E56B6F" stroke-width="4" stroke-linecap="round"/>
+            </svg>
+          </div>
+          <div class="hero-meta">
+            <span class="hero-role">粉筆標記 × 煙霧控場</span>
+            <h2 class="hero-name">值日生小粉</h2>
+            <p class="hero-desc">彩色粉筆飛鏢留記號，拍擊板擦炸開濃密 3D 粉筆灰煙幕。</p>
+          </div>
+        </button>
+
+        <button type="button" class="hero-card" data-char="bang" id="select-bang">
+          <div class="hero-emblem emblem-bang" aria-hidden="true">
+            <svg viewBox="0 0 64 64" fill="none">
+              <circle cx="32" cy="32" r="28" fill="#E8F4FD" stroke="#23262B" stroke-width="3"/>
+              <path d="M16 36 L34 36 L48 31 C51 30, 52 34, 49 36 L38 40 L38 46 C38 49, 34 50, 31 48 L22 44 L16 44 Z" fill="#F9D5B0" stroke="#23262B" stroke-width="2.5" stroke-linejoin="round"/>
+              <path d="M27 36 L27 22 C27 19, 31 19, 31 22 L31 35" fill="#F9D5B0" stroke="#23262B" stroke-width="2.5" stroke-linecap="round"/>
+              <path d="M46 21 L50 15 M53 26 L59 24 M52 35 L58 38" stroke="#3A9AD9" stroke-width="3" stroke-linecap="round"/>
+            </svg>
+          </div>
+          <div class="hero-meta">
+            <span class="hero-role">即時命中 × 空氣護盾</span>
+            <h2 class="hero-name">中二指槍小翔</h2>
+            <p class="hero-desc">零延遲「砰！」手指雷射、雙指連發與「我有防護罩！」無敵盾。</p>
+          </div>
+        </button>
+      </section>
+
+      <section class="selected-preview" id="selected-preview" aria-live="polite"></section>
+
+      <footer class="sheet-actions">
+        <button type="button" id="btn-start-play" class="btn-primary">
+          🔔 打鐘下課！進入教室試玩
+        </button>
+        <button type="button" id="btn-open-dossier-start" class="btn-secondary">
+          📖 閱讀完整企劃書
+        </button>
+      </footer>
+
+      <p class="control-footnote">
+        📱 手機支援陀螺儀體感瞄準（含 iOS 授權與一鍵校準）　|　💻 電腦支援滑鼠瞄準／拖曳與鍵盤 Q・E・F 放招
+      </p>
+    </div>
+  </main>
+
+  <!-- In-Game HUD -->
+  <div id="hud" class="hud hidden" aria-hidden="true">
+    <!-- Top Bar -->
+    <header class="hud-top">
+      <div class="hud-left">
+        <div class="char-switcher" role="group" aria-label="快速切換角色">
+          <button type="button" class="switch-chip is-active" data-char="kai" id="hud-char-kai">
+            <span class="chip-key">1</span> 阿凱
+          </button>
+          <button type="button" class="switch-chip" data-char="chalky" id="hud-char-chalky">
+            <span class="chip-key">2</span> 小粉
+          </button>
+          <button type="button" class="switch-chip" data-char="bang" id="hud-char-bang">
+            <span class="chip-key">3</span> 小翔
+          </button>
+        </div>
+        <div class="passive-pill" id="passive-pill">
+          <span class="passive-label" id="passive-label">橡皮筋張力</span>
+          <div class="passive-bar-track">
+            <div class="passive-bar-fill" id="passive-bar-fill"></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="hud-center">
+        <div class="scoreboard">
+          <div class="score-block">
+            <span class="score-label">點到分數</span>
+            <strong class="score-value" id="hud-score">0</strong>
+          </div>
+          <div class="score-divider"></div>
+          <div class="score-block">
+            <span class="score-label">連擊氣勢</span>
+            <strong class="score-value combo-value" id="hud-combo">x0</strong>
+          </div>
+        </div>
+        <div class="gyro-bar">
+          <button type="button" id="btn-gyro-toggle" class="mini-btn gyro-btn">
+            📱 開啟陀螺儀
+          </button>
+          <button type="button" id="btn-recenter" class="mini-btn" title="將目前姿勢校準為教室正前方 (快捷鍵 R)">
+            🎯 校準
+          </button>
+          <span class="gyro-readout" id="gyro-readout">視角 0°, 0°</span>
+        </div>
+      </div>
+
+      <div class="hud-right">
+        <button type="button" id="btn-open-dossier" class="icon-btn" title="開啟遊戲企劃書與角色檔案">📖 企劃書</button>
+        <button type="button" id="btn-audio-toggle" class="icon-btn" title="切換音效">🔊</button>
+        <button type="button" id="btn-settings-toggle" class="icon-btn" title="陀螺儀靈敏度與操作設定">⚙️</button>
+        <button type="button" id="btn-back-menu" class="icon-btn" title="返回選角畫面">🏠</button>
+      </div>
+    </header>
+
+    <!-- Sensitivity Popover -->
+    <aside id="settings-popover" class="settings-popover hidden" aria-label="瞄準與陀螺儀設定">
+      <div class="popover-row">
+        <label for="gyro-sens-slider">陀螺儀靈敏度：<strong id="gyro-sens-val">1.4x</strong></label>
+        <input type="range" id="gyro-sens-slider" min="0.5" max="2.5" step="0.1" value="1.4" />
+      </div>
+      <div class="popover-row">
+        <label for="mouse-sens-slider">滑鼠／拖曳靈敏度：<strong id="mouse-sens-val">1.0x</strong></label>
+        <input type="range" id="mouse-sens-slider" min="0.4" max="2.2" step="0.1" value="1.0" />
+      </div>
+      <div class="popover-hint">
+        💡 電腦版可點畫面鎖定游標，或直接按住拖曳視角；按 <code>ESC</code> 釋放游標。
+      </div>
+    </aside>
+
+    <!-- Center Reticle -->
+    <div id="reticle" class="reticle reticle-kai" aria-hidden="true">
+      <svg class="reticle-svg" viewBox="0 0 80 80">
+        <circle class="reticle-ring" cx="40" cy="40" r="18" fill="none" stroke-width="2.5" />
+        <circle class="reticle-charge" id="reticle-charge" cx="40" cy="40" r="24" fill="none" stroke-width="4" stroke-dasharray="150.8" stroke-dashoffset="150.8" />
+        <line x1="40" y1="12" x2="40" y2="24" class="reticle-tick" />
+        <line x1="40" y1="56" x2="40" y2="68" class="reticle-tick" />
+        <line x1="12" y1="40" x2="24" y2="40" class="reticle-tick" />
+        <line x1="56" y1="40" x2="68" y2="40" class="reticle-tick" />
+        <circle class="reticle-dot" cx="40" cy="40" r="3" />
+      </svg>
+      <div class="hitmarker" id="hitmarker"></div>
+    </div>
+
+    <!-- Action Hint Banner -->
+    <div class="aim-tip" id="aim-tip">
+      拖曳畫面或點擊鎖定瞄準｜長按左鍵蓄力（阿凱）｜Q / E / F 施放技能
+    </div>
+
+    <!-- Bottom Thumb Controls -->
+    <footer class="hud-bottom">
+      <div class="skill-dock-left">
+        <button type="button" class="skill-btn" id="btn-skill-1" data-skill="skill1">
+          <span class="skill-key">Q</span>
+          <span class="skill-icon" id="s1-icon">📏</span>
+          <span class="skill-name" id="s1-name">木尺五連發</span>
+          <span class="skill-cd" id="s1-cd"></span>
+        </button>
+
+        <button type="button" class="skill-btn" id="btn-skill-2" data-skill="skill2">
+          <span class="skill-key">E</span>
+          <span class="skill-icon" id="s2-icon">⚡</span>
+          <span class="skill-name" id="s2-name">黑板反彈線</span>
+          <span class="skill-cd" id="s2-cd"></span>
+        </button>
+      </div>
+
+      <div class="skill-dock-right">
+        <button type="button" class="skill-btn skill-ult" id="btn-skill-ult" data-skill="ult">
+          <span class="skill-key">F</span>
+          <span class="skill-icon" id="ult-icon">🌈</span>
+          <span class="skill-name" id="ult-name">橡皮筋大球</span>
+          <span class="skill-cd" id="ult-cd"></span>
+        </button>
+
+        <button type="button" class="fire-btn" id="btn-fire" aria-label="開火或長按蓄力">
+          <span class="fire-icon" id="fire-icon">🎯</span>
+          <span class="fire-label" id="fire-label">彈射</span>
+        </button>
+      </div>
+    </footer>
+  </div>
+
+  <!-- Game Design Dossier Modal -->
+  <div id="dossier-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="dossier-title">
+    <div class="dossier-dialog">
+      <header class="dossier-header">
+        <div>
+          <span class="dossier-tag">GAME DESIGN DOCUMENT</span>
+          <h2 id="dossier-title">《下課十分鐘：想像力特攻隊》企劃書</h2>
+        </div>
+        <button type="button" id="btn-close-dossier" class="close-btn" aria-label="關閉企劃書">✕</button>
+      </header>
+
+      <nav class="dossier-tabs" role="tablist">
+        <button type="button" class="tab-btn is-active" data-tab="concept" role="tab" aria-selected="true">世界觀與規則</button>
+        <button type="button" class="tab-btn" data-tab="characters" role="tab" aria-selected="false">三位角色企劃</button>
+        <button type="button" class="tab-btn" data-tab="gyro" role="tab" aria-selected="false">陀螺儀操控</button>
+        <button type="button" class="tab-btn" data-tab="roadmap" role="tab" aria-selected="false">對戰擴充藍圖</button>
+      </nav>
+
+      <div class="dossier-body" id="dossier-body"></div>
+    </div>
+  </div>
+
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>
