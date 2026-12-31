@@ -380,7 +380,8 @@ export class TargetManager {
         target.frontMat.map = target.taggedTex;
         target.frontMat.needsUpdate = true;
       }
-      const pts = Math.max(1, Math.round(target.points * denyMult));
+      const baseTagPts = target.points + (options.tagOutBonus || 0);
+      const pts = Math.max(1, Math.round(baseTagPts * denyMult));
       return {
         hit: true,
         taggedOut: true,
@@ -390,7 +391,8 @@ export class TargetManager {
       };
     }
 
-    const pts = Math.max(1, Math.round(amount * 0.4 * denyMult));
+    const rawHitPts = options.hitScore != null ? options.hitScore : amount * 0.4;
+    const pts = Math.max(1, Math.round(rawHitPts * denyMult));
     return {
       hit: true,
       taggedOut: false,
@@ -470,7 +472,7 @@ export class TargetManager {
     }
   }
 
-  update(dt, elapsed, playerPos, isPlaying, shieldActive, catchActive = false) {
+  update(dt, elapsed, playerPos, isPlaying, shieldActive, catchActive = false, cradleActive = false, colliders = []) {
     for (const t of this.targets) {
       if (t.markTimer > 0) {
         t.markTimer -= dt;
@@ -543,9 +545,23 @@ export class TargetManager {
       wad.mesh.rotation.x += dt * 8;
       wad.mesh.rotation.y += dt * 6;
 
+      // Block incoming shots behind tall classroom cover
+      for (const col of colliders) {
+        if (col.isTall && col.box.containsPoint(wad.mesh.position)) {
+          wad.life = 0;
+          break;
+        }
+      }
+
       const distToPlayer = wad.mesh.position.distanceTo(playerPos);
-      if (!wad.bounced) {
-        if (catchActive && distToPlayer < 2.75) {
+      if (wad.life > 0 && !wad.bounced) {
+        if (cradleActive && distToPlayer < 2.65) {
+          // Kai Cat's Cradle Reflect: intercept & sling back as a live reflected shot!
+          if (this.onPaperWadHitPlayer) {
+            this.onPaperWadHitPlayer('reflected', wad.mesh.position.clone(), wad.label);
+          }
+          wad.life = 0;
+        } else if (catchActive && distToPlayer < 2.75) {
           // School Dog Mouth Catch: cleanly catch & nullify shot so it has zero effect!
           if (this.onPaperWadHitPlayer) {
             this.onPaperWadHitPlayer('caught', wad.mesh.position.clone(), wad.label);

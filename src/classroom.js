@@ -235,6 +235,279 @@ function createDesk(woodMat, metalMat, accentColor) {
   return group;
 }
 
+function createWhiteboardTexture() {
+  const canvas = document.createElement('canvas');
+  canvas.width = 512;
+  canvas.height = 288;
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = '#fcfaf4';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+  // Playful marker doodles
+  ctx.strokeStyle = '#2c8bd6';
+  ctx.lineWidth = 6;
+  ctx.strokeRect(26, 26, 175, 110);
+  ctx.fillStyle = '#ea5b2b';
+  ctx.font = 'bold 34px "Noto Sans TC", sans-serif';
+  ctx.fillText('安全掩體', 44, 92);
+
+  ctx.strokeStyle = '#2d8a75';
+  ctx.lineWidth = 5;
+  ctx.beginPath();
+  ctx.moveTo(240, 190);
+  ctx.quadraticCurveTo(330, 50, 455, 165);
+  ctx.stroke();
+
+  // Ricochet sketch arrows
+  ctx.fillStyle = '#d9822b';
+  ctx.font = 'bold 24px "Noto Sans TC", sans-serif';
+  ctx.fillText('反彈路線 ↗↘', 265, 232);
+  ctx.fillStyle = '#525965';
+  ctx.font = 'bold 22px "Noto Sans TC", sans-serif';
+  ctx.fillText('※ 下課禁止奔跑（大概）', 36, 210);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function createMovableBoard(woodMat, metalMat, isCork = false) {
+  const group = new THREE.Group();
+
+  // Metal rolling legs & crossbar
+  [-0.86, 0.86].forEach((lx) => {
+    const leg = new THREE.Mesh(new THREE.BoxGeometry(0.08, 1.9, 0.08), metalMat);
+    leg.position.set(lx, 0.98, 0);
+    leg.castShadow = true;
+    group.add(leg);
+
+    const foot = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.07, 0.44), metalMat);
+    foot.position.set(lx, 0.07, 0);
+    group.add(foot);
+
+    [-0.17, 0.17].forEach((wz) => {
+      const wheel = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 0.05, 10), metalMat);
+      wheel.rotation.z = Math.PI / 2;
+      wheel.position.set(lx, 0.045, wz);
+      group.add(wheel);
+    });
+  });
+
+  const crossbar = new THREE.Mesh(new THREE.BoxGeometry(1.76, 0.07, 0.07), metalMat);
+  crossbar.position.set(0, 0.44, 0);
+  group.add(crossbar);
+
+  // Solid lower wood kick-panel so rubber bands can bounce low too
+  const skirt = new THREE.Mesh(new THREE.BoxGeometry(1.72, 0.34, 0.06), woodMat);
+  skirt.position.set(0, 0.62, 0);
+  skirt.castShadow = true;
+  skirt.receiveShadow = true;
+  group.add(skirt);
+
+  // Board frame
+  const frame = new THREE.Mesh(new THREE.BoxGeometry(1.96, 1.18, 0.09), isCork ? woodMat : metalMat);
+  frame.position.set(0, 1.36, 0);
+  frame.castShadow = true;
+  frame.receiveShadow = true;
+  group.add(frame);
+
+  // Board face
+  const faceMat = isCork
+    ? new THREE.MeshToonMaterial({ color: 0xc2935b })
+    : new THREE.MeshLambertMaterial({ map: createWhiteboardTexture() });
+  const face = new THREE.Mesh(new THREE.BoxGeometry(1.82, 1.04, 0.11), faceMat);
+  face.position.set(0, 1.36, 0);
+  group.add(face);
+
+  if (isCork) {
+    // Colorful pinned memo notes on both sides
+    const noteCols = [0xffe066, 0xff9aa2, 0x8ecae6, 0x95d5b2, 0xfffdf7];
+    noteCols.forEach((col, idx) => {
+      const note = new THREE.Mesh(
+        new THREE.BoxGeometry(0.28, 0.32, 0.125),
+        new THREE.MeshToonMaterial({ color: col })
+      );
+      note.position.set(-0.62 + idx * 0.31, 1.36 + (idx % 2 === 0 ? 0.14 : -0.14), 0);
+      note.rotation.z = (idx % 2 === 0 ? -1 : 1) * 0.08;
+      group.add(note);
+    });
+  } else {
+    // Marker tray
+    const tray = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.04, 0.16), metalMat);
+    tray.position.set(0, 0.8, 0.08);
+    group.add(tray);
+  }
+
+  return group;
+}
+
+function createBookcase(woodMat, darkWoodMat) {
+  const group = new THREE.Group();
+
+  // Main solid wooden shell
+  const body = new THREE.Mesh(new THREE.BoxGeometry(1.65, 1.85, 0.54), woodMat);
+  body.position.set(0, 0.925, 0);
+  body.castShadow = true;
+  body.receiveShadow = true;
+  group.add(body);
+
+  // Dark trim top & sides
+  const cap = new THREE.Mesh(new THREE.BoxGeometry(1.72, 0.08, 0.62), darkWoodMat);
+  cap.position.set(0, 1.84, 0);
+  group.add(cap);
+
+  // Shelves & colorful rows of books protruding on both faces
+  const bookColors = [0xea5b2b, 0x4ea8de, 0xf6bd60, 0x52b788, 0xf28482, 0x9b5de5, 0x2d8a75];
+  [0.36, 0.82, 1.28, 1.66].forEach((sy, rowIdx) => {
+    const shelf = new THREE.Mesh(new THREE.BoxGeometry(1.68, 0.05, 0.6), darkWoodMat);
+    shelf.position.set(0, sy - 0.15, 0);
+    group.add(shelf);
+
+    for (let b = 0; b < 7; b++) {
+      const bw = 0.13 + ((b + rowIdx) % 3) * 0.03;
+      const bh = 0.24 + ((b * 2 + rowIdx) % 3) * 0.04;
+      const book = new THREE.Mesh(
+        new THREE.BoxGeometry(bw, bh, 0.62),
+        new THREE.MeshToonMaterial({ color: bookColors[(b + rowIdx * 2) % bookColors.length] })
+      );
+      book.position.set(-0.62 + b * 0.21, sy + bh * 0.5 - 0.12, 0);
+      group.add(book);
+    }
+  });
+
+  return group;
+}
+
+function createTVCart(metalMat) {
+  const group = new THREE.Group();
+
+  // Metal rolling cart frame
+  const legGeo = new THREE.BoxGeometry(0.06, 1.28, 0.06);
+  [
+    [-0.58, 0.64, -0.34],
+    [0.58, 0.64, -0.34],
+    [-0.58, 0.64, 0.34],
+    [0.58, 0.64, 0.34],
+  ].forEach(([lx, ly, lz]) => {
+    const leg = new THREE.Mesh(legGeo, metalMat);
+    leg.position.set(lx, ly, lz);
+    leg.castShadow = true;
+    group.add(leg);
+  });
+
+  // Lower & upper shelves
+  [0.18, 0.72, 1.24].forEach((sy) => {
+    const tray = new THREE.Mesh(new THREE.BoxGeometry(1.28, 0.06, 0.78), metalMat);
+    tray.position.set(0, sy, 0);
+    tray.castShadow = true;
+    tray.receiveShadow = true;
+    group.add(tray);
+  });
+
+  // Classic VCR player on middle shelf
+  const vcr = new THREE.Mesh(
+    new THREE.BoxGeometry(0.76, 0.18, 0.52),
+    new THREE.MeshToonMaterial({ color: 0x343a40 })
+  );
+  vcr.position.set(0, 0.84, 0);
+  group.add(vcr);
+
+  // Boxy CRT TV on top shelf!
+  const tvBody = new THREE.Mesh(
+    new THREE.BoxGeometry(1.06, 0.64, 0.7),
+    new THREE.MeshToonMaterial({ color: 0x5c646d })
+  );
+  tvBody.position.set(0, 1.56, 0);
+  tvBody.castShadow = true;
+  tvBody.receiveShadow = true;
+  group.add(tvBody);
+
+  // Glossy retro dark teal screen on both front/back illusion
+  const screenMat = new THREE.MeshToonMaterial({ color: 0x264653 });
+  const screen = new THREE.Mesh(new THREE.BoxGeometry(0.82, 0.48, 0.73), screenMat);
+  screen.position.set(-0.04, 1.57, 0);
+  group.add(screen);
+
+  // Safety tie-down strap around CRT
+  const strap = new THREE.Mesh(
+    new THREE.BoxGeometry(0.08, 0.7, 0.74),
+    new THREE.MeshToonMaterial({ color: 0xea5b2b })
+  );
+  strap.position.set(0.18, 1.56, 0);
+  group.add(strap);
+
+  return group;
+}
+
+function createStackedDeskCover(woodMat, metalMat) {
+  const group = new THREE.Group();
+
+  // Base desk
+  const base = createDesk(woodMat, metalMat, 0x4ea8de);
+  base.position.set(0, 0, -0.06);
+  group.add(base);
+
+  // Side shield board propped against the front
+  const shieldBoard = new THREE.Mesh(new THREE.BoxGeometry(1.56, 0.82, 0.08), woodMat);
+  shieldBoard.position.set(0, 0.42, 0.34);
+  shieldBoard.castShadow = true;
+  shieldBoard.receiveShadow = true;
+  group.add(shieldBoard);
+
+  // Second stacked desk flipped sideways on top for chest-high fort!
+  const upperTop = new THREE.Mesh(new THREE.BoxGeometry(1.24, 0.62, 0.09), woodMat);
+  upperTop.position.set(0, 1.11, -0.02);
+  upperTop.castShadow = true;
+  upperTop.receiveShadow = true;
+  group.add(upperTop);
+
+  // Overturned chair legs sticking up playfully
+  [-0.45, 0.45].forEach((lx) => {
+    const leg = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.62, 0.055), metalMat);
+    leg.position.set(lx, 1.11, -0.34);
+    group.add(leg);
+  });
+
+  const bookPile = new THREE.Mesh(
+    new THREE.BoxGeometry(0.36, 0.16, 0.28),
+    new THREE.MeshToonMaterial({ color: 0xf4a226 })
+  );
+  bookPile.position.set(0.34, 0.88, 0.12);
+  group.add(bookPile);
+
+  return group;
+}
+
+function createLocker(colorHex) {
+  const group = new THREE.Group();
+  const bodyMat = new THREE.MeshToonMaterial({ color: colorHex });
+  const trimMat = new THREE.MeshToonMaterial({ color: 0x3f4750 });
+
+  const cabinet = new THREE.Mesh(new THREE.BoxGeometry(1.2, 2.05, 1.4), bodyMat);
+  cabinet.position.set(0, 1.025, 0);
+  cabinet.castShadow = true;
+  cabinet.receiveShadow = true;
+  group.add(cabinet);
+
+  // Twin locker doors seam & handles
+  const seam = new THREE.Mesh(new THREE.BoxGeometry(1.23, 1.9, 0.04), trimMat);
+  seam.position.set(0, 1.02, 0);
+  group.add(seam);
+
+  [-0.14, 0.14].forEach((hz) => {
+    const handle = new THREE.Mesh(new THREE.BoxGeometry(1.26, 0.18, 0.05), trimMat);
+    handle.position.set(0, 1.12, hz);
+    group.add(handle);
+  });
+
+  // Top vent louver bar
+  const vent = new THREE.Mesh(new THREE.BoxGeometry(1.24, 0.12, 0.92), trimMat);
+  vent.position.set(0, 1.84, 0);
+  group.add(vent);
+
+  return group;
+}
+
 /**
  * Builds the sunlit 3D afternoon classroom and returns colliders & animated props.
  */
@@ -469,10 +742,74 @@ export function buildClassroom(scene) {
   // Podium collider
   colliders.push({
     type: 'podium',
+    isTall: false,
     box: new THREE.Box3(
       new THREE.Vector3(3.4 - 0.9, 0, -11.6 - 0.48),
       new THREE.Vector3(3.4 + 0.9, 1.08, -11.6 + 0.48)
     ),
+  });
+
+  // 7 Authentic Classroom Standing/Crouching Cover Obstacles (placed in open aisles!)
+  const coverMeshes = [podium, frontWall, backWall, rightWall, leftLowerWall];
+  const coverConfigs = [
+    {
+      mesh: createMovableBoard(woodMat, metalMat, false),
+      pos: [-4.3, 0, -3.0],
+      min: [-5.3, 0, -3.22],
+      max: [-3.3, 1.95, -2.78],
+    },
+    {
+      mesh: createMovableBoard(woodMat, metalMat, true),
+      pos: [4.3, 0, -6.8],
+      min: [3.3, 0, -7.02],
+      max: [5.3, 1.95, -6.58],
+    },
+    {
+      mesh: createStackedDeskCover(woodMat, metalMat),
+      pos: [0.0, 0, -3.0],
+      min: [-0.85, 0, -3.48],
+      max: [0.85, 1.42, -2.52],
+    },
+    {
+      mesh: createBookcase(woodMat, darkWoodMat),
+      pos: [-4.3, 0, 1.2],
+      min: [-5.15, 0, 0.86],
+      max: [-3.45, 1.85, 1.54],
+    },
+    {
+      mesh: createTVCart(metalMat),
+      pos: [4.3, 0, 1.2],
+      min: [3.6, 0, 0.76],
+      max: [5.0, 1.88, 1.64],
+    },
+    {
+      mesh: createLocker(0x6d9886),
+      pos: [-8.8, 0, -5.0],
+      min: [-9.5, 0, -5.7],
+      max: [-8.1, 2.05, -4.3],
+    },
+    {
+      mesh: createLocker(0x6b8cae),
+      pos: [8.8, 0, -5.0],
+      min: [8.1, 0, -5.7],
+      max: [9.5, 2.05, -4.3],
+    },
+  ];
+
+  coverConfigs.forEach(({ mesh, pos, min, max }) => {
+    mesh.position.set(pos[0], pos[1], pos[2]);
+    roomGroup.add(mesh);
+    mesh.traverse((o) => {
+      if (o.isMesh) coverMeshes.push(o);
+    });
+    colliders.push({
+      type: 'cover',
+      isTall: true,
+      box: new THREE.Box3(
+        new THREE.Vector3(min[0], min[1], min[2]),
+        new THREE.Vector3(max[0], max[1], max[2])
+      ),
+    });
   });
 
   // 3 Large Rotating Ceiling Fans
@@ -546,6 +883,7 @@ export function buildClassroom(scene) {
   return {
     bounds,
     colliders,
+    coverMeshes,
     update,
   };
 }

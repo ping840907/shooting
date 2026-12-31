@@ -186,6 +186,46 @@ body {
   box-shadow: var(--shadow-comic-sm);
 }
 
+/* Kai Cat's Cradle Reflect Overlay */
+#cradle-overlay {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.18s ease;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding-top: 124px;
+  background: radial-gradient(circle at 50% 50%, rgba(255, 183, 3, 0.04) 46%, rgba(234, 91, 43, 0.28) 100%);
+}
+
+#cradle-overlay.is-active {
+  opacity: 1;
+}
+
+.cradle-ring {
+  position: absolute;
+  inset: 14px;
+  border: 3.5px dashed rgba(255, 209, 102, 0.92);
+  border-radius: 26px;
+  box-shadow: inset 0 0 42px rgba(234, 91, 43, 0.36);
+  animation: shieldPulse 1.15s ease-in-out infinite;
+}
+
+.cradle-banner {
+  position: relative;
+  background: var(--kai);
+  color: #fff;
+  font-weight: 900;
+  font-size: 0.95rem;
+  letter-spacing: 0.05em;
+  padding: 6px 16px;
+  border: 2.5px solid var(--ink);
+  border-radius: 999px;
+  box-shadow: var(--shadow-comic-sm);
+}
+
 /* Comic Onomatopoeia Layer */
 #comic-layer {
   position: absolute;

@@ -16,6 +16,7 @@ const comicLayer = document.getElementById('comic-layer');
 const smokeOverlay = document.getElementById('smoke-overlay');
 const shieldOverlay = document.getElementById('shield-overlay');
 const catchOverlay = document.getElementById('catch-overlay');
+const cradleOverlay = document.getElementById('cradle-overlay');
 const dashOverlay = document.getElementById('dash-overlay');
 
 const hudScore = document.getElementById('hud-score');
@@ -161,7 +162,14 @@ function spawnComicPop(text, worldPos, bgColor = '#ffd166', scale = 1.0) {
 let weapons = null;
 
 const targetManager = new TargetManager(scene, (result, worldPos, shotLabel = '紙團') => {
-  if (result === 'caught') {
+  if (result === 'reflected') {
+    sound.playCradleReflect();
+    viewmodels.triggerCradleSnap();
+    if (weapons) weapons.spawnReflectedShot(worldPos, shotLabel);
+    state.score += 55;
+    hudScore.textContent = String(state.score);
+    spawnComicPop(`翻花繩彈回${shotLabel}！+55`, worldPos, '#ffd166', 1.22);
+  } else if (result === 'caught') {
     sound.playDogCatchChomp();
     viewmodels.triggerDogChomp();
     if (weapons) weapons.spawnCatchBurst(worldPos);
@@ -223,6 +231,9 @@ weapons = new WeaponSystem(
     onCatchChange: (active) => {
       catchOverlay.classList.toggle('is-active', active);
     },
+    onCradleChange: (active) => {
+      cradleOverlay.classList.toggle('is-active', active);
+    },
   }
 );
 
@@ -250,16 +261,16 @@ function getHorizontalBasis() {
   return { forward, right };
 }
 
-function resolvePlayerPosition(pos, allowOverDesks = false) {
+function resolvePlayerPosition(pos, allowOverLowDesks = false) {
   const { bounds, colliders } = classroom;
   const pad = 0.48;
   pos.x = THREE.MathUtils.clamp(pos.x, bounds.minX + pad, bounds.maxX - pad);
   pos.z = THREE.MathUtils.clamp(pos.z, bounds.minZ + 0.9, bounds.maxZ - pad);
 
-  if (allowOverDesks) return; // Leaping over desks during Dog Pounce!
-
   const radius = 0.42;
   for (const col of colliders) {
+    // Allow Dog Pounce to leap over low desks/podium, but still block on tall cover!
+    if (allowOverLowDesks && !col.isTall && col.box.max.y <= 1.15) continue;
     const b = col.box;
     const closestX = THREE.MathUtils.clamp(pos.x, b.min.x, b.max.x);
     const closestZ = THREE.MathUtils.clamp(pos.z, b.min.z, b.max.z);
@@ -377,6 +388,9 @@ function selectCharacter(charId) {
     weapons.cancelDogCatch();
     dashOverlay.classList.remove('is-active');
   }
+  if (charId !== 'kai') {
+    weapons.cancelKaiCradle();
+  }
 
   const c = CHARACTERS[charId];
 
@@ -405,7 +419,7 @@ function selectCharacter(charId) {
 
   if (aimTip) {
     const tips = {
-      kai: 'WASD／搖桿自由移動｜可邊跑邊長按蓄力橡皮筋並同時放 Q・E・F 技能',
+      kai: 'WASD／搖桿邊跑邊蓄力（越久得分越高）｜每發皆可真實彈射｜E 展開翻花繩反彈攻擊',
       chalky: 'WASD／搖桿自由走進煙霧不認帳（輸一半）｜可邊跑邊丟粉筆與 Q・E・F',
       bang: 'WASD／搖桿邊跑邊射零延遲手指槍｜可同時開 E 空氣盾與 Q 雙指連發',
       dog: 'WASD／搖桿定方向｜Q 或 Shift 360° 飛身撲擊（3 次）｜E 張嘴接住｜左鍵狂舔',
@@ -490,7 +504,7 @@ function fireInstantPrimary() {
   const char = state.activeChar;
   state.primaryCd = CHARACTERS[char].skills.primary.cooldown;
   if (char === 'kai') {
-    weapons.fireKaiPrimary(0.25);
+    weapons.fireKaiPrimary(0.08);
   } else if (char === 'chalky') {
     weapons.fireChalkyPrimary();
   } else if (char === 'bang') {
@@ -668,6 +682,7 @@ document.getElementById('btn-back-menu').addEventListener('click', () => {
   settingsPopover.classList.add('hidden');
   dashOverlay.classList.remove('is-active');
   weapons.cancelDogCatch();
+  weapons.cancelKaiCradle();
   camera.position.copy(HOME_POS);
 });
 
@@ -963,7 +978,9 @@ function animate() {
     camera.position,
     state.mode === 'playing',
     weapons.isShieldActive(),
-    weapons.isDogCatchActive()
+    weapons.isDogCatchActive(),
+    weapons.isKaiCradleActive(),
+    classroom.colliders
   );
   weapons.update(dt, elapsed, state.combo);
 
@@ -993,11 +1010,14 @@ function animate() {
   if (state.activeChar === 'kai' && state.isCharging) {
     state.chargeTime += dt;
     const ratio = state.chargeTime / 0.95;
+    const clamped = Math.min(1, ratio);
+    const previewPts = Math.round(10 + Math.pow(clamped, 1.35) * 65);
     viewmodels.setCharge(ratio);
 
     const dashTotal = 150.8;
-    reticleCharge.style.strokeDashoffset = String(dashTotal * (1 - Math.min(1, ratio)));
-    passiveBarFill.style.width = `${Math.min(100, ratio * 100)}%`;
+    reticleCharge.style.strokeDashoffset = String(dashTotal * (1 - clamped));
+    passiveBarFill.style.width = `${clamped * 100}%`;
+    passiveLabel.textContent = `蓄力 ${Math.round(clamped * 100)}%｜命中 +${previewPts} 分`;
 
     if (state.chargeTime > 1.65) {
       state.isCharging = false;
@@ -1005,12 +1025,14 @@ function animate() {
       state.primaryHeldSources.clear();
       btnFire.classList.remove('is-charging');
       viewmodels.setCharge(0);
+      passiveLabel.textContent = CHARACTERS.kai.passiveName;
       sound.playRubberOof();
       aimController.addShake(0.032);
       spawnComicPop('哎呀！彈到自己大拇指！', null, '#ff9aa2', 1.05);
     }
   } else {
     reticleCharge.style.strokeDashoffset = '150.8';
+    passiveLabel.textContent = CHARACTERS[state.activeChar].passiveName;
     if (state.activeChar === 'kai') {
       passiveBarFill.style.width = '0%';
     } else if (state.activeChar === 'chalky') {

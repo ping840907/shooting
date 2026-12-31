@@ -3,33 +3,33 @@ export const CHARACTERS = {
     id: 'kai',
     name: '彈指阿凱',
     title: '鉛筆盒裡的狙擊手',
-    role: '蓄力狙擊 × 物理反彈',
+    role: '蓄力反彈 × 翻花繩',
     color: '#ea5b2b',
     accentHex: 0xea5b2b,
-    passiveName: '橡皮筋張力（長按蓄力）',
-    passiveDesc: '按住開火可拉長橡皮筋提升射速與平直度；拉過頭會彈回自己大拇指跳「哎呀！」',
+    passiveName: '橡皮筋張力（蓄力增分）',
+    passiveDesc: '長按蓄力提升射速、傷害與命中得分；每發皆維持軌跡真實彈射，拉過頭會彈回自己大拇指！',
     fireLabel: '蓄力彈射',
     fireIcon: '🎯',
     skills: {
       primary: {
-        name: '單發彈射',
+        name: '蓄力彈射',
         comic: '啪！',
-        desc: '輕點拋物線速射，長按蓄力變高速狙擊。',
+        desc: '蓄力越高得分越高（滿蓄 100 傷），每發皆可真實彈射。',
         cooldown: 0.28,
       },
       skill1: {
         name: '木尺五連發',
         icon: '📏',
         comic: '啪啪啪啪啪！',
-        desc: '30 公分木尺套上 5 條橡皮筋扇形齊射。',
+        desc: '30 公分木尺套上 5 條橡皮筋扇形齊射（各可彈射 1 次）。',
         cooldown: 6,
       },
       skill2: {
-        name: '黑板反彈線',
-        icon: '⚡',
-        comic: '彈！咻啪！',
-        desc: '高彈性粗黃橡皮筋，撞牆或課桌最多反彈 2 次。',
-        cooldown: 7.5,
+        name: '翻花繩反彈',
+        icon: '🪢',
+        comic: '翻花繩展開！反彈！',
+        desc: '雙手張開橡皮筋翻花繩（3.2 秒），反彈對手射擊！',
+        cooldown: 8.5,
       },
       ult: {
         name: '橡皮筋大球',
@@ -199,13 +199,13 @@ export function getDossierTabHtml(tab) {
           </tr>
           <tr>
             <td>防禦與反制</td>
-            <td><strong>「我有防護罩！」空氣盾 ＆ 校狗「張嘴接住！」直接把射擊接住令其失效</strong></td>
+            <td><strong>「我有防護罩！」空氣盾、阿凱「翻花繩反彈」＆ 校狗「張嘴接住！」</strong></td>
           </tr>
         </tbody>
       </table>
       <p>
-        在目前的互動原型裡，我們在三倍寬敞的午後大教室擺放了 10 個「紙板同學練習靶」與 3 架滑翔「紙飛機」，
-        切換到<strong>校狗小黃</strong>能用 3 層充能的 360° 全向飛身撲擊穿梭課桌走道，並開啟「張嘴接住！」把飛來的橡皮筋、粉筆與紙團一口攔截！
+        在三倍寬敞的午後大教室裡擺放了 10 個「紙板同學練習靶」、3 架「紙飛機」與 7 座教室遮蔽物（白板立牌、書櫃、電視推車、課桌椅堡壘、佈告欄與置物櫃），
+        阿凱的橡皮筋可藉著遮蔽物與牆面打出真實拋物線反彈，也能展開「翻花繩反彈」把對手射擊彈回去！
       </p>
     `;
   }
@@ -255,7 +255,7 @@ export function getDossierTabHtml(tab) {
 
           <!-- Kai -> Bang -->
           <path d="M178 34 L340 34" stroke="#22262c" stroke-width="2.2" marker-end="url(#arr)"/>
-          <text x="260" y="24" text-anchor="middle" font-size="11" font-weight="700" fill="#ea5b2b">反彈繞過空氣盾</text>
+          <text x="260" y="24" text-anchor="middle" font-size="10.5" font-weight="700" fill="#ea5b2b">彈射繞盾・翻花繩反彈</text>
 
           <!-- Bang -> Chalky -->
           <path d="M366 56 L158 126" stroke="#22262c" stroke-width="2" stroke-dasharray="4 3" marker-end="url(#arr)"/>

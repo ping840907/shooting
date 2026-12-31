@@ -501,6 +501,66 @@ class SoundEngine {
       osc.stop(now + i * 0.065 + 0.15);
     });
   }
+
+  playCradleOpen() {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    // Two slightly detuned triangle oscillators sweeping upward with quick spring shimmer
+    [320, 326].forEach((base, idx) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(base, now);
+      osc.frequency.exponentialRampToValueAtTime(base * 1.9, now + 0.14);
+      osc.frequency.exponentialRampToValueAtTime(base * 1.55, now + 0.24);
+      gain.gain.setValueAtTime(0.001, now);
+      gain.gain.linearRampToValueAtTime(idx === 0 ? 0.15 : 0.11, now + 0.025);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.26);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.28);
+    });
+  }
+
+  playCradleReflect() {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    // High-tension rubber-band slingshot twang
+    const twang = ctx.createOscillator();
+    const twangGain = ctx.createGain();
+    const filter = ctx.createBiquadFilter();
+    twang.type = 'sawtooth';
+    twang.frequency.setValueAtTime(260, now);
+    twang.frequency.exponentialRampToValueAtTime(680, now + 0.06);
+    twang.frequency.exponentialRampToValueAtTime(340, now + 0.18);
+    filter.type = 'bandpass';
+    filter.frequency.setValueAtTime(1400, now);
+    filter.Q.value = 3.2;
+    twangGain.gain.setValueAtTime(0.24, now);
+    twangGain.gain.exponentialRampToValueAtTime(0.001, now + 0.2);
+    twang.connect(filter);
+    filter.connect(twangGain);
+    twangGain.connect(ctx.destination);
+    twang.start(now);
+    twang.stop(now + 0.22);
+
+    // Bright upward rebound chime
+    [587.33, 880, 1174.66].forEach((freq, i) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(freq, now + i * 0.04);
+      gain.gain.setValueAtTime(0.12, now + i * 0.04);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + i * 0.04 + 0.18);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now + i * 0.04);
+      osc.stop(now + i * 0.04 + 0.2);
+    });
+  }
 }
 
 export const sound = new SoundEngine();

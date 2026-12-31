@@ -4,6 +4,92 @@ import { sound } from './audio.js';
 const CHALK_COLORS = [0xffffff, 0xffe066, 0xff9aa2, 0x8ce0ff];
 const RAINBOW_COLORS = [0xff595e, 0xffca3a, 0x8ac926, 0x1982c4, 0xff924c];
 
+function intersectSegmentAABB(p0, p1, box, pad = 0.05) {
+  const minX = box.min.x - pad;
+  const maxX = box.max.x + pad;
+  const minY = box.min.y - pad;
+  const maxY = box.max.y + pad;
+  const minZ = box.min.z - pad;
+  const maxZ = box.max.z + pad;
+
+  if (
+    p0.x >= minX && p0.x <= maxX &&
+    p0.y >= minY && p0.y <= maxY &&
+    p0.z >= minZ && p0.z <= maxZ
+  ) {
+    const dMinX = p0.x - minX;
+    const dMaxX = maxX - p0.x;
+    const dMinY = p0.y - minY;
+    const dMaxY = maxY - p0.y;
+    const dMinZ = p0.z - minZ;
+    const dMaxZ = maxZ - p0.z;
+    const m = Math.min(dMinX, dMaxX, dMinY, dMaxY, dMinZ, dMaxZ);
+    const normal = new THREE.Vector3();
+    const point = p0.clone();
+    if (m === dMinX) { normal.set(-1, 0, 0); point.x = minX; }
+    else if (m === dMaxX) { normal.set(1, 0, 0); point.x = maxX; }
+    else if (m === dMinY) { normal.set(0, -1, 0); point.y = minY; }
+    else if (m === dMaxY) { normal.set(0, 1, 0); point.y = maxY; }
+    else if (m === dMinZ) { normal.set(0, 0, -1); point.z = minZ; }
+    else { normal.set(0, 0, 1); point.z = maxZ; }
+    return { t: 0, normal, point };
+  }
+
+  const dx = p1.x - p0.x;
+  const dy = p1.y - p0.y;
+  const dz = p1.z - p0.z;
+
+  let tMin = 0;
+  let tMax = 1;
+  let hitAxis = -1;
+  let hitSign = 0;
+
+  const checkAxis = (p, d, minB, maxB, axis) => {
+    if (Math.abs(d) < 1e-8) {
+      return p >= minB && p <= maxB;
+    }
+    const invD = 1 / d;
+    let t1 = (minB - p) * invD;
+    let t2 = (maxB - p) * invD;
+    let sign = -1;
+    if (t1 > t2) {
+      const tmp = t1;
+      t1 = t2;
+      t2 = tmp;
+      sign = 1;
+    }
+    if (t1 > tMin) {
+      tMin = t1;
+      hitAxis = axis;
+      hitSign = sign;
+    }
+    tMax = Math.min(tMax, t2);
+    return tMin <= tMax;
+  };
+
+  if (
+    !checkAxis(p0.x, dx, minX, maxX, 0) ||
+    !checkAxis(p0.y, dy, minY, maxY, 1) ||
+    !checkAxis(p0.z, dz, minZ, maxZ, 2)
+  ) {
+    return null;
+  }
+
+  if (hitAxis === -1 || tMin < 0 || tMin > 1) return null;
+
+  const normal = new THREE.Vector3();
+  if (hitAxis === 0) normal.set(hitSign, 0, 0);
+  else if (hitAxis === 1) normal.set(0, hitSign, 0);
+  else normal.set(0, 0, hitSign);
+
+  const point = new THREE.Vector3(
+    p0.x + dx * tMin,
+    p0.y + dy * tMin,
+    p0.z + dz * tMin
+  );
+  return { t: tMin, normal, point };
+}
+
 export class WeaponSystem {
   constructor(scene, camera, classroom, targetManager, viewmodels, aimController, callbacks) {
     this.scene = scene;
@@ -12,7 +98,7 @@ export class WeaponSystem {
     this.targets = targetManager;
     this.viewmodels = viewmodels;
     this.aim = aimController;
-    this.cb = callbacks; // { onScore, onComicPop, onHitmarker, onSmokeDepth, onShieldChange }
+    this.cb = callbacks; // { onScore, onComicPop, onHitmarker, onSmokeDepth, onShieldChange, onCatchChange, onCradleChange }
 
     this.projectiles = [];
     this.smokeClouds = [];
@@ -24,6 +110,7 @@ export class WeaponSystem {
     this.rapidTickTimer = 0;
     this.rapidSide = 'right';
     this.shieldTimer = 0;
+    this.kaiCradleTimer = 0;
 
     this.raycaster = new THREE.Raycaster();
   }
@@ -100,9 +187,14 @@ export class WeaponSystem {
     return false;
   }
 
-  _registerTargetHit(target, damage, worldPos, comicWord, comicColor, markDuration = 0) {
+  _registerTargetHit(target, damage, worldPos, comicWord, comicColor, markDuration = 0, scoreOpts = {}) {
     const denyHalf = Boolean(target.isChalkyTarget && this.isPointInSmoke(worldPos));
-    const res = this.targets.applyHit(target, damage, { markDuration, denyHalf });
+    const res = this.targets.applyHit(target, damage, {
+      markDuration,
+      denyHalf,
+      hitScore: scoreOpts.hitScore,
+      tagOutBonus: scoreOpts.tagOutBonus,
+    });
     if (!res.hit) return;
 
     this.cb.onHitmarker();
@@ -128,25 +220,29 @@ export class WeaponSystem {
       sound.playTargetHit();
       this.cb.onScore(res.points, false);
       if (comicWord) {
-        this.cb.onComicPop(comicWord, worldPos, comicColor, 1.0);
+        const displayWord = scoreOpts.showPoints ? `${comicWord} +${res.points}` : comicWord;
+        this.cb.onComicPop(displayWord, worldPos, comicColor, scoreOpts.showPoints ? 1.08 : 1.0);
       }
     }
   }
 
   // ==================== KAI (橡皮筋神射手) ====================
-  fireKaiPrimary(charge = 0.2) {
-    sound.playRubberSnap(charge);
-    this.viewmodels.triggerFireRecoil(0.12 + charge * 0.14);
-    this.aim.addRecoil(0.018 + charge * 0.032, (Math.random() - 0.5) * 0.01);
+  fireKaiPrimary(charge = 0.08) {
+    const c = THREE.MathUtils.clamp(charge, 0, 1);
+    sound.playRubberSnap(c);
+    this.viewmodels.triggerFireRecoil(0.11 + c * 0.15);
+    this.aim.addRecoil(0.016 + c * 0.032, (Math.random() - 0.5) * 0.01);
 
     const start = this.viewmodels.getMuzzleWorldPos(this.camera);
     const dir = this._getAimDir();
-    const speed = 18 + charge * 26;
-    const damage = 26 + charge * 48;
+    const speed = 17 + c * 27;
+    const damage = Math.round(22 + c * 68 + (c >= 0.95 ? 10 : 0));
+    const hitScore = Math.round(10 + Math.pow(c, 1.35) * 65);
+    const tagOutBonus = Math.round(Math.pow(c, 1.35) * 45);
 
     const bandMesh = new THREE.Mesh(
-      new THREE.TorusGeometry(0.065, 0.016, 8, 16),
-      new THREE.MeshToonMaterial({ color: charge > 0.75 ? 0xff3b00 : 0xf48c06 })
+      new THREE.TorusGeometry(0.062 + c * 0.018, 0.015 + c * 0.005, 8, 16),
+      new THREE.MeshToonMaterial({ color: c >= 0.9 ? 0xff3b00 : (c >= 0.45 ? 0xff9f1c : 0xf48c06) })
     );
     bandMesh.position.copy(start);
     bandMesh.scale.set(1.5, 0.65, 1);
@@ -157,17 +253,23 @@ export class WeaponSystem {
       mesh: bandMesh,
       pos: start.clone(),
       vel: dir.multiplyScalar(speed),
-      gravity: Math.max(1.2, 7.8 - charge * 6.0),
+      gravity: Math.max(1.8, 7.6 - c * 5.2),
       damage,
-      bouncesLeft: 0,
-      life: 3.8,
-      comic: charge > 0.75 ? '超強啪！！' : '啪！',
-      color: '#ff9f43',
+      hitScore,
+      tagOutBonus,
+      showPoints: true,
+      bouncesLeft: c >= 0.6 ? 3 : 2,
+      bounceCount: 0,
+      restitution: 0.85 + c * 0.07,
+      life: 4.2,
+      comic: c >= 0.9 ? '滿蓄啪！！' : (c >= 0.45 ? '蓄力啪！' : '啪！'),
+      color: c >= 0.9 ? '#ffca3a' : '#ff9f43',
+      colorHex: c >= 0.9 ? 0xffca3a : 0xffb703,
     });
   }
 
   castKaiSkill1() {
-    // 5-band wooden ruler burst!
+    // 5-band wooden ruler burst! (each can ricochet once)
     this.viewmodels.triggerRulerBurst();
     const baseDir = this._getAimDir();
     const rightAxis = new THREE.Vector3(1, 0, 0).applyQuaternion(this.camera.quaternion);
@@ -201,10 +303,17 @@ export class WeaponSystem {
           vel: dir.multiplyScalar(25),
           gravity: 4.5,
           damage: 24,
-          bouncesLeft: 0,
-          life: 2.2,
+          hitScore: 14,
+          tagOutBonus: 0,
+          showPoints: false,
+          bouncesLeft: 1,
+          bounceCount: 0,
+          restitution: 0.82,
+          quietBounce: true,
+          life: 2.6,
           comic: '啪！',
           color: '#ffb703',
+          colorHex: RAINBOW_COLORS[idx % RAINBOW_COLORS.length],
         });
       }, idx * 75);
     });
@@ -214,33 +323,62 @@ export class WeaponSystem {
   }
 
   castKaiSkill2() {
-    // Ricochet golden rubber band (bounces up to 2 times!)
-    sound.playRubberSnap(0.95);
-    this.viewmodels.triggerFireRecoil(0.22);
-    this.aim.addRecoil(0.038, 0);
+    // Cat's Cradle Reflect: stretch a rubber-band web between both hands (3.2s)
+    sound.playCradleOpen();
+    this.kaiCradleTimer = 3.2;
+    this.viewmodels.setKaiCradleVisual(true);
+    if (this.cb.onCradleChange) this.cb.onCradleChange(true);
 
-    const start = this.viewmodels.getMuzzleWorldPos(this.camera);
+    // Prompt a nearby cardboard target to toss a mock shot so solo players can reflect right away!
+    this.targets.triggerPromptShot(this.camera.position);
+
+    const popPos = this.camera.position.clone().addScaledVector(this._getAimDir(), 2.3);
+    this.cb.onComicPop('翻花繩展開！反彈準備！', popPos, '#ffd166', 1.2);
+  }
+
+  cancelKaiCradle() {
+    if (this.kaiCradleTimer > 0) {
+      this.kaiCradleTimer = 0;
+      this.viewmodels.setKaiCradleVisual(false);
+      if (this.cb.onCradleChange) this.cb.onCradleChange(false);
+    }
+  }
+
+  isKaiCradleActive() {
+    return (this.kaiCradleTimer || 0) > 0;
+  }
+
+  spawnReflectedShot(startPos, shotLabel = '紙團') {
     const dir = this._getAimDir();
+    const spawnPos = startPos ? startPos.clone() : this.viewmodels.getMuzzleWorldPos(this.camera);
 
     const mesh = new THREE.Mesh(
-      new THREE.TorusGeometry(0.09, 0.024, 10, 18),
+      new THREE.TorusGeometry(0.095, 0.025, 10, 18),
       new THREE.MeshBasicMaterial({ color: 0xffd166 })
     );
-    mesh.position.copy(start);
+    mesh.position.copy(spawnPos);
     this.scene.add(mesh);
 
+    this._spawnRingWave(spawnPos, 0xff924c, 1.9, 0.34);
+    this._spawnImpactParticles(spawnPos, 0xffd166, 12, 3.6, 0.45);
+
     this.projectiles.push({
-      kind: 'ricochet',
+      kind: 'reflected',
       mesh,
-      pos: start.clone(),
-      lastTrailPos: start.clone(),
-      vel: dir.multiplyScalar(26),
-      gravity: 1.8,
-      damage: 55,
-      bouncesLeft: 2,
-      life: 3.6,
-      comic: '反彈咻啪！',
+      pos: spawnPos.clone(),
+      vel: dir.multiplyScalar(25),
+      gravity: 3.2,
+      damage: 65,
+      hitScore: 48,
+      tagOutBonus: 25,
+      showPoints: true,
+      bouncesLeft: 1,
+      bounceCount: 0,
+      restitution: 0.88,
+      life: 3.2,
+      comic: `反彈${shotLabel}！`,
       color: '#ffd166',
+      colorHex: 0xffd166,
     });
   }
 
@@ -498,11 +636,22 @@ export class WeaponSystem {
 
     const hitMeshes = this.targets.getRaycastMeshes();
     const hits = this.raycaster.intersectObjects(hitMeshes, false);
+    const coverMeshes = this.classroom.coverMeshes || [];
+    const coverHits = coverMeshes.length > 0 ? this.raycaster.intersectObjects(coverMeshes, false) : [];
+
+    const firstTarget = hits[0] || null;
+    const firstCover = coverHits[0] || null;
+    const blockedByCover = Boolean(firstCover && (!firstTarget || firstCover.distance < firstTarget.distance));
 
     let endPoint;
-    if (hits.length > 0) {
-      endPoint = hits[0].point.clone();
-      const target = hits[0].object.userData.target;
+    if (blockedByCover) {
+      endPoint = firstCover.point.clone();
+      if (!isRapid) {
+        this.cb.onComicPop('噹！掩體！', endPoint, '#d8e2dc', 0.85);
+      }
+    } else if (firstTarget) {
+      endPoint = firstTarget.point.clone();
+      const target = firstTarget.object.userData.target;
       if (target) {
         const dmg = isRapid ? 20 : 38 + Math.min(combo * 3, 24);
         const word = isRapid ? '噠！' : (combo >= 3 ? '超準砰！！' : '砰！');
@@ -729,6 +878,16 @@ export class WeaponSystem {
       }
     }
 
+    // Kai Cat's Cradle Reflect timer
+    if (this.kaiCradleTimer > 0) {
+      this.kaiCradleTimer -= dt;
+      if (this.kaiCradleTimer <= 0) {
+        this.kaiCradleTimer = 0;
+        this.viewmodels.setKaiCradleVisual(false);
+        if (this.cb.onCradleChange) this.cb.onCradleChange(false);
+      }
+    }
+
     // Dog Zoomies frenzy auto-lick aura (tightened close-up radius)
     if (this.zoomiesTimer > 0) {
       this.zoomiesTimer -= dt;
@@ -787,67 +946,94 @@ export class WeaponSystem {
             p.bouncesLeft--;
             if (p.bouncesLeft <= 0) consumed = true;
           } else {
+            const isRubber = p.kind === 'rubber' || p.kind === 'reflected';
+            const bounceCount = p.bounceCount || 0;
+            const bonusPts = isRubber && bounceCount > 0 ? bounceCount * 15 : 0;
+            const scoreOpts = {
+              hitScore: p.hitScore != null ? p.hitScore + bonusPts : undefined,
+              tagOutBonus: p.tagOutBonus != null ? p.tagOutBonus + bonusPts : undefined,
+              showPoints: Boolean(p.showPoints),
+            };
+            const hitWord = isRubber && bounceCount > 0 ? '反彈啪！' : p.comic;
             this._registerTargetHit(
               t,
               p.damage,
               tPos,
-              p.comic,
+              hitWord,
               p.color,
-              p.kind === 'chalk' ? 7.5 : 0
+              p.kind === 'chalk' ? 7.5 : 0,
+              scoreOpts
             );
             this._spawnImpactParticles(p.pos, p.colorHex ?? 0xffb703, 9, 3.0, 0.45);
-            if (p.kind === 'ricochet' && p.bouncesLeft > 0) {
-              p.vel.z *= -1;
-              p.bouncesLeft--;
-            } else {
-              consumed = true;
-            }
+            consumed = true;
           }
           break;
         }
       }
 
-      // Check classroom walls / floor / desk collisions
+      // Check classroom walls / floor / desks / tall covers using swept reflection
       if (!consumed) {
-        let bounced = false;
-        if (p.pos.y <= bounds.minY) {
-          p.pos.y = bounds.minY;
-          p.vel.y = Math.abs(p.vel.y) * 0.85;
-          bounced = true;
-        } else if (p.pos.y >= bounds.maxY) {
-          p.pos.y = bounds.maxY;
-          p.vel.y = -Math.abs(p.vel.y) * 0.85;
-          bounced = true;
-        }
-        if (p.pos.x <= bounds.minX || p.pos.x >= bounds.maxX) {
-          p.pos.x = THREE.MathUtils.clamp(p.pos.x, bounds.minX, bounds.maxX);
-          p.vel.x *= -0.9;
-          bounced = true;
-        }
-        if (p.pos.z <= bounds.minZ || p.pos.z >= bounds.maxZ) {
-          p.pos.z = THREE.MathUtils.clamp(p.pos.z, bounds.minZ, bounds.maxZ);
-          p.vel.z *= -0.9;
-          bounced = true;
-        }
+        let bestHit = null;
+        const pad = p.kind === 'megaball' ? 0.24 : 0.05;
+        const dx = p.pos.x - prevPos.x;
+        const dy = p.pos.y - prevPos.y;
+        const dz = p.pos.z - prevPos.z;
 
-        // Desk AABB collision
-        if (!bounced) {
-          for (const col of colliders) {
-            if (col.box.containsPoint(p.pos)) {
-              if (prevPos.y >= col.box.max.y - 0.08) {
-                p.pos.y = col.box.max.y + 0.04;
-                p.vel.y = Math.abs(p.vel.y) * 0.85;
-              } else {
-                p.vel.z *= -0.88;
-                p.vel.x *= -0.88;
-              }
-              bounced = true;
-              break;
-            }
+        const testPlane = (planeVal, p0Val, p1Val, dVal, nx, ny, nz) => {
+          if (Math.abs(dVal) < 1e-8) return;
+          const crossed = (nx + ny + nz > 0)
+            ? (p1Val <= planeVal && p0Val >= planeVal - 0.04)
+            : (p1Val >= planeVal && p0Val <= planeVal + 0.04);
+          if (!crossed) return;
+          const t = THREE.MathUtils.clamp((planeVal - p0Val) / dVal, 0, 1);
+          if (!bestHit || t < bestHit.t) {
+            bestHit = {
+              t,
+              normal: new THREE.Vector3(nx, ny, nz),
+              point: new THREE.Vector3(prevPos.x + dx * t, prevPos.y + dy * t, prevPos.z + dz * t),
+            };
+          }
+        };
+
+        const inset = pad - 0.05;
+        testPlane(bounds.minY + inset, prevPos.y, p.pos.y, dy, 0, 1, 0);
+        testPlane(bounds.maxY - inset, prevPos.y, p.pos.y, dy, 0, -1, 0);
+        testPlane(bounds.minX + inset, prevPos.x, p.pos.x, dx, 1, 0, 0);
+        testPlane(bounds.maxX - inset, prevPos.x, p.pos.x, dx, -1, 0, 0);
+        testPlane(bounds.minZ + inset, prevPos.z, p.pos.z, dz, 0, 0, 1);
+        testPlane(bounds.maxZ - inset, prevPos.z, p.pos.z, dz, 0, 0, -1);
+
+        for (const col of colliders) {
+          const hit = intersectSegmentAABB(prevPos, p.pos, col.box, pad);
+          if (hit && (!bestHit || hit.t < bestHit.t)) {
+            bestHit = hit;
           }
         }
 
-        if (bounced) {
+        if (!bestHit) {
+          if (p.pos.y <= bounds.minY) bestHit = { t: 1, normal: new THREE.Vector3(0, 1, 0), point: p.pos.clone().setY(bounds.minY) };
+          else if (p.pos.y >= bounds.maxY) bestHit = { t: 1, normal: new THREE.Vector3(0, -1, 0), point: p.pos.clone().setY(bounds.maxY) };
+          else if (p.pos.x <= bounds.minX) bestHit = { t: 1, normal: new THREE.Vector3(1, 0, 0), point: p.pos.clone().setX(bounds.minX) };
+          else if (p.pos.x >= bounds.maxX) bestHit = { t: 1, normal: new THREE.Vector3(-1, 0, 0), point: p.pos.clone().setX(bounds.maxX) };
+          else if (p.pos.z <= bounds.minZ) bestHit = { t: 1, normal: new THREE.Vector3(0, 0, 1), point: p.pos.clone().setZ(bounds.minZ) };
+          else if (p.pos.z >= bounds.maxZ) bestHit = { t: 1, normal: new THREE.Vector3(0, 0, -1), point: p.pos.clone().setZ(bounds.maxZ) };
+        }
+
+        if (bestHit) {
+          const hitPoint = bestHit.point.clone();
+          const vn = p.vel.dot(bestHit.normal);
+          if (vn < 0) {
+            p.vel.addScaledVector(bestHit.normal, -2 * vn);
+          }
+          p.vel.multiplyScalar(p.restitution ?? 0.86);
+          p.pos.copy(bestHit.point).addScaledVector(bestHit.normal, 0.05);
+          const remDt = Math.max(0, (1 - bestHit.t) * dt);
+          p.pos.addScaledVector(p.vel, remDt);
+          p.pos.x = THREE.MathUtils.clamp(p.pos.x, bounds.minX + 0.04, bounds.maxX - 0.04);
+          p.pos.y = THREE.MathUtils.clamp(p.pos.y, bounds.minY + 0.04, bounds.maxY - 0.04);
+          p.pos.z = THREE.MathUtils.clamp(p.pos.z, bounds.minZ + 0.04, bounds.maxZ - 0.04);
+          p.mesh.position.copy(p.pos);
+
           if (p.kind === 'eraser') {
             this._spawnChalkSmokeCloud(p.pos, 2.45, 7.0, false);
             consumed = true;
@@ -855,19 +1041,21 @@ export class WeaponSystem {
             this._explodeMegaBall(p.pos);
             p.bouncesLeft--;
             if (p.bouncesLeft <= 0) consumed = true;
-          } else if (p.kind === 'ricochet' && p.bouncesLeft > 0) {
+          } else if ((p.kind === 'rubber' || p.kind === 'reflected') && p.bouncesLeft > 0) {
             sound.playRubberBounce();
-            this._spawnBeamLine(p.lastTrailPos, p.pos, 0xffd166, 0.025, 0.65);
-            p.lastTrailPos = p.pos.clone();
             p.bouncesLeft--;
-            this.cb.onComicPop('彈！', p.pos.clone(), '#ffd166', 0.9);
+            p.bounceCount = (p.bounceCount || 0) + 1;
+            this._spawnImpactParticles(hitPoint, p.colorHex ?? 0xffb703, 5, 2.4, 0.28);
+            if (!p.quietBounce) {
+              this.cb.onComicPop('彈！', hitPoint, '#ffd166', 0.86);
+            }
           } else {
             if (p.kind === 'chalk') {
               sound.playChalkHit();
-              this._spawnImpactParticles(p.pos, p.colorHex, 8, 2.2, 0.45);
-              this.cb.onComicPop('叩！', p.pos.clone(), '#ffffff', 0.8);
+              this._spawnImpactParticles(hitPoint, p.colorHex, 8, 2.2, 0.45);
+              this.cb.onComicPop('叩！', hitPoint, '#ffffff', 0.8);
             } else {
-              this._spawnImpactParticles(p.pos, 0xf4a226, 5, 2.0, 0.35);
+              this._spawnImpactParticles(hitPoint, 0xf4a226, 5, 2.0, 0.35);
             }
             consumed = true;
           }
