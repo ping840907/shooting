@@ -845,11 +845,9 @@ export class WeaponSystem {
       endPoint = firstTarget.point.clone();
       const target = firstTarget.object.userData.target;
       if (target) {
-        // Nerfed: strictly 20 dmg primary (5 shots per 100-vibe target) & lower score
-        const dmg = isRapid ? 12 : 20;
-        const scoreOpts = isRapid
-          ? { hitScore: 4, tagOutBonus: -40 }
-          : { hitScore: 6, tagOutBonus: -35 };
+        // Primary and Rapid both deal 12 dmg/shot (9 hits per 100-vibe target)
+        const dmg = 12;
+        const scoreOpts = { hitScore: 4, tagOutBonus: -40 };
         const word = isRapid ? '噠！' : (combo >= 4 ? '連發砰！' : '砰！');
         this._registerTargetHit(target, dmg, endPoint, word, '#7cd4ff', 0, scoreOpts);
       }
@@ -1058,12 +1056,12 @@ export class WeaponSystem {
   }
 
   update(dt, elapsed, currentCombo) {
-    // Rapid pew-pew timer
+    // Rapid pew-pew timer (+50% faster cadence: 0.11s -> 0.073s, ~13.7 shots/sec)
     if (this.rapidFireTimer > 0) {
       this.rapidFireTimer -= dt;
       this.rapidTickTimer -= dt;
-      if (this.rapidTickTimer <= 0) {
-        this.rapidTickTimer = 0.11;
+      while (this.rapidTickTimer <= 0 && this.rapidFireTimer > 0) {
+        this.rapidTickTimer += 0.073;
         this.rapidSide = this.rapidSide === 'right' ? 'left' : 'right';
         this.fireBangPrimary(this.rapidSide, currentCombo, true);
       }

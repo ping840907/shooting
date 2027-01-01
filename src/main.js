@@ -475,7 +475,7 @@ function updateAimTip() {
   const tips = {
     kai: `${lockPrefix}WASD 移動｜長按蓄力高分真實彈射｜E 翻花繩反彈`,
     chalky: `${lockPrefix}WASD 走進煙霧輸一半｜Q 板擦造霧標記｜E 身前畫結界｜F 自身大霧`,
-    bang: `${lockPrefix}WASD 移動｜零延遲手指槍（5 發倒靶）｜E 空氣盾・Q 雙指連發`,
+    bang: `${lockPrefix}WASD 移動｜零延遲手指槍（9 發倒靶）｜E 空氣盾・Q 極速雙指連發`,
     dog: `${lockPrefix}WASD 定向｜Q / Shift 360° 飛撲｜E 張嘴接住｜左鍵狂舔`,
   };
   aimTip.textContent = tips[charId] || tips.kai;

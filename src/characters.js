@@ -89,21 +89,21 @@ export const CHARACTERS = {
     color: '#2c8bd6',
     accentHex: 0x2c8bd6,
     passiveName: '想像力共鳴（連擊特效）',
-    passiveDesc: '子彈存在於腦中，射擊零延遲！傷害與得分較低（需 5 發打倒 1 靶），連擊越高特效越浮誇！',
+    passiveDesc: '子彈存在於腦中，射擊零延遲！單發 12 傷（需 9 發打倒 1 靶），連擊越高特效越浮誇！',
     fireLabel: '砰！射擊',
     fireIcon: '👉',
     skills: {
       primary: {
         name: '「砰！」手指手槍',
         comic: '砰！',
-        desc: '零延遲光速命中（20 傷，5 發打倒 1 靶），畫出漫畫雷射與指尖吹煙。',
+        desc: '零延遲光速命中（12 傷，9 發打倒 1 靶），畫出漫畫雷射與指尖吹煙。',
         cooldown: 0.24,
       },
       skill1: {
         name: '雙指噠噠噠',
         icon: '✨',
         comic: '噠噠噠！咻咻！',
-        desc: '雙手手指槍 3.2 秒高速自動連發（每發 12 傷）。',
+        desc: '雙手手指槍 3.2 秒超高速連發（射速 +50%，每發 12 傷）。',
         cooldown: 8,
       },
       skill2: {

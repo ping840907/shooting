@@ -549,8 +549,8 @@ export class ViewmodelRig {
         m.left.hand.visible = true;
         m.right.hand.position.x = 0.3;
         m.left.hand.position.x = -0.3;
-        m.right.spark.visible = Math.sin(elapsed * 55) > 0;
-        m.left.spark.visible = Math.sin(elapsed * 55) <= 0;
+        m.right.spark.visible = Math.sin(elapsed * 78) > 0;
+        m.left.spark.visible = Math.sin(elapsed * 78) <= 0;
       } else if (this.beamTimer > 0) {
         this.beamTimer -= dt;
         m.left.hand.visible = true;
