@@ -280,14 +280,13 @@ export function getDossierTabHtml(tab) {
 
   if (tab === 'gyro') {
     return `
-      <h3>📱 瀏覽器陀螺儀 FPS ＋ 全角色 360° 移動與多鍵同步</h3>
+      <h3>🎯 標準 1:1 FPS 視角規格 ＋ 陀螺儀與全角色 360° 移動</h3>
       <p>
-        在瀏覽器端製作陀螺儀射擊最關鍵的是<strong>「坐著也能輕鬆瞄準，不暈眩、不飄移」</strong>，
-        並針對全體角色提供流暢的 360° 教室走位與多鍵／多點觸控同步操作：
+        視角控制全面採用<strong>標準第一人稱射擊遊戲（FPS）規格</strong>：移除多餘的鏡頭平滑延遲，提供即時 1:1 瞄準手感與完整上下 <strong>±89° 全視角</strong>（向下俯視不受限）：
       </p>
       <ul class="dossier-skill-list">
-        <li><strong>雙平台感測器整合：</strong>自動偵測 iOS 13+ 的 <code>DeviceOrientationEvent.requestPermission()</code> 使用者手勢授權流程，Android 裝置則可直接啟動。</li>
-        <li><strong>任意坐姿一鍵校準 (Recenter)：</strong>點擊上方「🎯 校準」或按 <code>R</code>，系統會將你當下握持手機的角度重設為教室正前方 (0°, 0°)。</li>
+        <li><strong>電腦標準 FPS 鎖定滑鼠瞄準：</strong>點擊教室畫面即可進入 Pointer Lock 滑鼠視角（左鍵射擊／蓄力、按 <code>ESC</code> 釋放游標），未鎖定時亦可直接拖曳 1:1 轉動視角。</li>
+        <li><strong>手機 Player-Space 陀螺儀：</strong>自動偵測 iOS 13+ 權限與 Android 原生感測器，採用無延遲增量四元數轉換，360° 旋轉與向下俯看皆流暢不跳動；按「🎯 校準」或 <code>R</code> 立即回正。</li>
         <li><strong>全角色 360° 自由移動：</strong>四位角色皆能透過 <code>WASD</code>／方向鍵或左下角觸控方向盤在大教室穿梭（小粉可走進自己煙霧觸發輸一半、小黃可搭配 <code>Q / Shift</code> 3 層全向飛撲！）。</li>
         <li><strong>複數按鍵與多點觸控同步：</strong>採用實體鍵位 <code>KeyboardEvent.code</code> 與獨立 <code>pointerId</code> 追蹤，支援邊按住移動鍵、邊蓄力開火、同時按 <code>Q / E / F</code> 放招不互鎖，且不受中文輸入法干擾。</li>
       </ul>

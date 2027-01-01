@@ -80,7 +80,14 @@ camera.position.copy(HOME_POS);
 scene.add(camera);
 
 const classroom = buildClassroom(scene);
-const aimController = new GyroAimController(camera, canvas);
+const aimController = new GyroAimController(camera, canvas, {
+  onPointerLockChange: (locked) => {
+    if (!locked && state.primaryHeldSources.has('mouse')) {
+      releasePrimaryAction('mouse');
+    }
+    updateAimTip();
+  },
+});
 aimController.setFreeYaw(true);
 const viewmodels = new ViewmodelRig(camera);
 
@@ -255,7 +262,7 @@ function getMoveInputLocal() {
 }
 
 function getHorizontalBasis() {
-  const yaw = camera.rotation.y;
+  const yaw = aimController.yaw;
   const forward = new THREE.Vector3(-Math.sin(yaw), 0, -Math.cos(yaw)).normalize();
   const right = new THREE.Vector3(Math.cos(yaw), 0, -Math.sin(yaw)).normalize();
   return { forward, right };
@@ -417,20 +424,27 @@ function selectCharacter(charId) {
   ultIcon.textContent = c.skills.ult.icon;
   ultName.textContent = c.skills.ult.name;
 
-  if (aimTip) {
-    const tips = {
-      kai: 'WASD／搖桿邊跑邊蓄力（越久得分越高）｜每發皆可真實彈射｜E 展開翻花繩反彈攻擊',
-      chalky: 'WASD／搖桿自由走進煙霧不認帳（輸一半）｜可邊跑邊丟粉筆與 Q・E・F',
-      bang: 'WASD／搖桿邊跑邊射零延遲手指槍｜可同時開 E 空氣盾與 Q 雙指連發',
-      dog: 'WASD／搖桿定方向｜Q 或 Shift 360° 飛身撲擊（3 次）｜E 張嘴接住｜左鍵狂舔',
-    };
-    aimTip.textContent = tips[charId] || tips.kai;
-  }
+  updateAimTip();
 
   if (state.mode === 'playing') {
     if (isDog) sound.playDogBark(true);
     spawnComicPop(`換人！${c.name}`, null, c.color, 1.0);
   }
+}
+
+function updateAimTip() {
+  if (!aimTip) return;
+  const charId = state.activeChar;
+  const lockPrefix = aimController.isPointerLocked
+    ? '🎯 FPS 滑鼠已鎖定（ESC 釋放游標）｜'
+    : '點擊畫面鎖定滑鼠瞄準（或拖曳／陀螺儀）｜';
+  const tips = {
+    kai: `${lockPrefix}WASD 移動｜長按蓄力高分真實彈射｜E 翻花繩反彈`,
+    chalky: `${lockPrefix}WASD 走進煙霧不認帳（輸一半）｜Q・E・F 放招`,
+    bang: `${lockPrefix}WASD 移動｜零延遲手指槍｜E 空氣盾・Q 雙指連發`,
+    dog: `${lockPrefix}WASD 定向｜Q / Shift 360° 飛撲｜E 張嘴接住｜左鍵狂舔`,
+  };
+  aimTip.textContent = tips[charId] || tips.kai;
 }
 
 function updateCooldownUI() {
@@ -786,7 +800,7 @@ btnFire.addEventListener('click', (e) => {
   fireInstantPrimary();
 });
 
-// Canvas mouse shooting (Pointer Lock or quick tap without dragging)
+// Standard FPS canvas mouse controls (Click-to-Lock Pointer Lock + 1:1 drag fallback)
 canvas.addEventListener('mousedown', (e) => {
   if (state.mode !== 'playing' || !dossierModal.classList.contains('hidden')) return;
   if (e.button !== 0) return;
@@ -801,13 +815,16 @@ canvas.addEventListener('mouseup', (e) => {
   if (aimController.isPointerLocked) {
     releasePrimaryAction('mouse');
   } else if (!aimController.dragMoved) {
-    fireInstantPrimary();
+    if (aimController.activePointerType === 'mouse') {
+      aimController.requestPointerLock();
+    } else {
+      fireInstantPrimary();
+    }
   }
 });
 
-canvas.addEventListener('dblclick', () => {
-  if (state.mode !== 'playing' || !dossierModal.classList.contains('hidden')) return;
-  aimController.requestPointerLock();
+canvas.addEventListener('contextmenu', (e) => {
+  if (state.mode === 'playing') e.preventDefault();
 });
 
 // Physical KeyboardEvent.code multi-key handler (works simultaneously across chords, Shift, & Chinese IME!)
@@ -955,9 +972,14 @@ function animate() {
     const runSpeed = moveVec.length() / Math.max(dt, 0.001);
     viewmodels.setRunSpeed(runSpeed);
     const bobFreq = isDog ? 16 : 11;
-    const bobAmp = isDog ? 0.045 : 0.032;
+    const bobAmp = isDog ? 0.024 : 0.016;
     const bob = !inPounce && runSpeed > 0.5 ? Math.sin(elapsed * bobFreq) * bobAmp : 0;
-    camera.position.y = THREE.MathUtils.lerp(camera.position.y, targetY + bob, 1 - Math.exp(-dt * 14));
+    const desiredY = targetY + bob;
+    if (inPounce || Math.abs(camera.position.y - desiredY) < 0.004) {
+      camera.position.y = desiredY;
+    } else {
+      camera.position.y = THREE.MathUtils.lerp(camera.position.y, desiredY, 1 - Math.exp(-dt * 26));
+    }
 
     dashOverlay.classList.toggle('is-active', inPounce || zoomies);
 
@@ -1053,7 +1075,9 @@ function animate() {
     const info = aimController.getReadout();
     gyroReadout.textContent = info.gyroActive
       ? `陀螺儀 ${info.yawDeg}°, ${info.pitchDeg}°`
-      : `視角 ${info.yawDeg}°, ${info.pitchDeg}°`;
+      : (info.pointerLocked
+        ? `FPS鎖定 ${info.yawDeg}°, ${info.pitchDeg}°`
+        : `視角 ${info.yawDeg}°, ${info.pitchDeg}°`);
   }
 
   renderer.render(scene, camera);
