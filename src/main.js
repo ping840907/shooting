@@ -64,9 +64,12 @@ const dossierModal = document.getElementById('dossier-modal');
 const dossierBody = document.getElementById('dossier-body');
 
 // ==================== THREE.JS SETUP ====================
+const viewportEl = document.getElementById('viewport');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
 renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.setSize(window.innerWidth, window.innerHeight, false);
+canvas.style.width = '';
+canvas.style.height = '';
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -1033,18 +1036,40 @@ function getFullscreenElement() {
   return document.fullscreenElement || document.webkitFullscreenElement || null;
 }
 
+const FS_ENTER_SVG =
+  '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>';
+const FS_EXIT_SVG =
+  '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/></svg>';
+
 function syncFullscreenButton() {
   if (!btnFullscreen) return;
   const active = Boolean(getFullscreenElement());
   btnFullscreen.classList.toggle('is-on', active);
-  btnFullscreen.textContent = active ? '🗗' : '⛶';
+  btnFullscreen.innerHTML = active ? FS_EXIT_SVG : FS_ENTER_SVG;
   btnFullscreen.title = active ? '離開全螢幕' : '切換全螢幕與橫向模式';
 }
 
+let lastViewportW = 0;
+let lastViewportH = 0;
+let lastDpr = 0;
+
 function resizeRenderer() {
-  const vv = window.visualViewport;
-  const width = Math.max(1, Math.round(vv ? vv.width : window.innerWidth));
-  const height = Math.max(1, Math.round(vv ? vv.height : window.innerHeight));
+  // Always let CSS (#viewport { inset: 0 } + #game-canvas { 100% x 100% }) control display size
+  if (canvas.style.width || canvas.style.height) {
+    canvas.style.width = '';
+    canvas.style.height = '';
+  }
+  const rect = viewportEl ? viewportEl.getBoundingClientRect() : null;
+  const width = Math.max(1, Math.round(rect && rect.width > 0 ? rect.width : window.innerWidth));
+  const height = Math.max(1, Math.round(rect && rect.height > 0 ? rect.height : window.innerHeight));
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+  if (width === lastViewportW && height === lastViewportH && dpr === lastDpr) return;
+  lastViewportW = width;
+  lastViewportH = height;
+  lastDpr = dpr;
+
+  renderer.setPixelRatio(dpr);
   camera.aspect = width / height;
   camera.updateProjectionMatrix();
   renderer.setSize(width, height, false);
@@ -1114,8 +1139,9 @@ if (btnFullscreen) {
 function handleViewportChange() {
   syncFullscreenButton();
   resizeRenderer();
-  // Mobile browsers sometimes report final innerHeight/visualViewport a tick after rotation
-  setTimeout(resizeRenderer, 150);
+  // Mobile browsers sometimes report final dimensions a tick after rotation/fullscreen
+  setTimeout(resizeRenderer, 120);
+  setTimeout(resizeRenderer, 360);
 }
 
 window.addEventListener('resize', handleViewportChange);
@@ -1123,7 +1149,10 @@ window.addEventListener('orientationchange', handleViewportChange);
 document.addEventListener('fullscreenchange', handleViewportChange);
 document.addEventListener('webkitfullscreenchange', handleViewportChange);
 if (window.visualViewport) {
-  window.visualViewport.addEventListener('resize', resizeRenderer);
+  window.visualViewport.addEventListener('resize', handleViewportChange);
+}
+if (typeof ResizeObserver !== 'undefined' && viewportEl) {
+  new ResizeObserver(() => resizeRenderer()).observe(viewportEl);
 }
 resizeRenderer();
 syncFullscreenButton();
