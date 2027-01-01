@@ -12,10 +12,10 @@ function normalizeAngleDeg(rad) {
 }
 
 /**
- * Standard FPS First-Person Camera Controller (raw 1:1 input, zero aim lag):
- * 1) Desktop Pointer Lock mouse look (standard FPS click-to-lock, ESC to release)
- * 2) Direct touch/mouse drag look fallback (1:1 immediate response)
- * 3) Mobile DeviceOrientationEvent gyroscope using Player-Space quaternion delta
+ * Standard FPS First-Person Camera Controller:
+ * 1) Desktop Pointer Lock mouse look (raw 1:1, zero smoothing, ESC to release)
+ * 2) Direct touch/mouse drag look fallback (raw 1:1, zero smoothing)
+ * 3) Mobile DeviceOrientationEvent gyroscope using Player-Space quaternion delta with exponential smoothing
  */
 export class GyroAimController {
   constructor(camera, canvas, callbacks = {}) {
@@ -43,12 +43,15 @@ export class GyroAimController {
     // Settings
     this.gyroSensitivity = 1.4;
     this.mouseSensitivity = 1.0;
+    this.gyroSmoothing = 18; // Exponential smoothing applied ONLY to gyroscope deltas
 
     // Gyroscope state (Player-Space incremental quaternion delta)
     this.gyroEnabled = false;
     this.gyroSupported = typeof window !== 'undefined' && 'DeviceOrientationEvent' in window;
     this.hasGyroReading = false;
     this.prevDeviceQuat = null;
+    this.gyroPendingYaw = 0;
+    this.gyroPendingPitch = 0;
     this.latestDeviceQuat = new THREE.Quaternion();
     this._deltaQuat = new THREE.Quaternion();
     this._invPrevQuat = new THREE.Quaternion();
@@ -107,6 +110,8 @@ export class GyroAimController {
     this.gyroEnabled = true;
     this.prevDeviceQuat = null;
     this.hasGyroReading = false;
+    this.gyroPendingYaw = 0;
+    this.gyroPendingPitch = 0;
     window.addEventListener('deviceorientation', this._onDeviceOrientation, true);
     return { ok: true };
   }
@@ -116,12 +121,16 @@ export class GyroAimController {
     window.removeEventListener('deviceorientation', this._onDeviceOrientation, true);
     this.prevDeviceQuat = null;
     this.hasGyroReading = false;
+    this.gyroPendingYaw = 0;
+    this.gyroPendingPitch = 0;
   }
 
   recenter() {
     if (this.gyroEnabled && this.hasGyroReading) {
       this.prevDeviceQuat = this.latestDeviceQuat.clone();
     }
+    this.gyroPendingYaw = 0;
+    this.gyroPendingPitch = 0;
     this.yaw = 0;
     this.pitch = 0;
     this.recoilPitch = 0;
@@ -230,7 +239,9 @@ export class GyroAimController {
     const deltaPitch = this._omegaLocal.x * this.gyroSensitivity;
     const deltaYaw = this._omegaLocal.dot(this._localUp) * this.gyroSensitivity;
 
-    this._applyLookDelta(deltaYaw, deltaPitch);
+    // Queue gyro delta so exponential smoothing applies ONLY to gyroscope movement
+    this.gyroPendingYaw += deltaYaw;
+    this.gyroPendingPitch += deltaPitch;
   }
 
   _onMouseMove(event) {
@@ -292,6 +303,8 @@ export class GyroAimController {
 
   update(dt, isIdleShowcase = false, elapsed = 0) {
     if (isIdleShowcase) {
+      this.gyroPendingYaw = 0;
+      this.gyroPendingPitch = 0;
       // Gentle nostalgic classroom pan on start screen
       this.camera.rotation.y = Math.sin(elapsed * 0.25) * 0.28;
       this.camera.rotation.x = -0.06 + Math.cos(elapsed * 0.18) * 0.04;
@@ -299,7 +312,34 @@ export class GyroAimController {
       return;
     }
 
-    // Crisp recoil & camera shake recovery (zero smoothing lag on yaw/pitch!)
+    // Apply exponential smoothing ONLY to gyroscope deltas (mouse & drag remain raw 1:1)
+    if (this.gyroPendingYaw !== 0 || this.gyroPendingPitch !== 0) {
+      const smooth = 1 - Math.exp(-dt * this.gyroSmoothing);
+      const stepYaw = Math.abs(this.gyroPendingYaw) < 1e-5 ? this.gyroPendingYaw : this.gyroPendingYaw * smooth;
+      const stepPitch = Math.abs(this.gyroPendingPitch) < 1e-5 ? this.gyroPendingPitch : this.gyroPendingPitch * smooth;
+
+      this.gyroPendingYaw -= stepYaw;
+      this.gyroPendingPitch -= stepPitch;
+
+      this._applyLookDelta(stepYaw, stepPitch);
+
+      // Drop excess pending delta at angle limits so reversing direction stays immediate
+      if (
+        (this.pitch >= this.maxPitch && this.gyroPendingPitch > 0) ||
+        (this.pitch <= this.minPitch && this.gyroPendingPitch < 0)
+      ) {
+        this.gyroPendingPitch = 0;
+      }
+      if (
+        !this.freeYaw &&
+        ((this.yaw >= this.maxYaw && this.gyroPendingYaw > 0) ||
+          (this.yaw <= -this.maxYaw && this.gyroPendingYaw < 0))
+      ) {
+        this.gyroPendingYaw = 0;
+      }
+    }
+
+    // Crisp recoil & camera shake recovery
     const recoilDecay = Math.exp(-dt * 18);
     this.recoilPitch *= recoilDecay;
     this.recoilYaw *= recoilDecay;

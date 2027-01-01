@@ -282,7 +282,7 @@ export function getDossierTabHtml(tab) {
     return `
       <h3>🎯 標準 1:1 FPS 視角規格 ＋ 陀螺儀與全角色 360° 移動</h3>
       <p>
-        視角控制全面採用<strong>標準第一人稱射擊遊戲（FPS）規格</strong>：移除多餘的鏡頭平滑延遲，提供即時 1:1 瞄準手感與完整上下 <strong>±89° 全視角</strong>（向下俯視不受限）：
+        視角控制全面採用<strong>標準第一人稱射擊遊戲（FPS）規格</strong>：滑鼠與觸控拖曳維持即時 1:1 零平滑手感，<strong>僅陀螺儀套用平滑</strong>以濾除手持微震，並保留完整上下 <strong>±89° 全視角</strong>（向下俯視不受限）：
       </p>
       <ul class="dossier-skill-list">
         <li><strong>電腦標準 FPS 鎖定滑鼠瞄準：</strong>點擊教室畫面即可進入 Pointer Lock 滑鼠視角（左鍵射擊／蓄力、按 <code>ESC</code> 釋放游標），未鎖定時亦可直接拖曳 1:1 轉動視角。</li>
