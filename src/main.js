@@ -927,17 +927,36 @@ bindMultiTouchButton(btnSkill1, () => castSkill('skill1'));
 bindMultiTouchButton(btnSkill2, () => castSkill('skill2'));
 bindMultiTouchButton(btnSkillUlt, () => castSkill('ult'));
 
-// Independent pointerId tracking on Fire button so other fingers never cancel fire/charge!
+// Independent pointerId tracking on Fire button so other fingers never cancel fire/charge,
+// and sliding from the Fire button in any direction directly steers the 1:1 FPS camera!
 let firePointerId = null;
+let fireLastX = 0;
+let fireLastY = 0;
+let firePointerType = 'touch';
 
 btnFire.addEventListener('pointerdown', (e) => {
   e.preventDefault();
   e.stopPropagation();
+  if (firePointerId !== null) return;
   btnFire.blur();
   firePointerId = e.pointerId;
+  fireLastX = e.clientX;
+  fireLastY = e.clientY;
+  firePointerType = e.pointerType || 'touch';
   btnFire.setPointerCapture(e.pointerId);
   btnFire.dataset.lastPtrAt = String(Date.now());
   startPrimaryAction('button');
+});
+
+btnFire.addEventListener('pointermove', (e) => {
+  if (e.pointerId !== firePointerId || state.mode !== 'playing') return;
+  e.preventDefault();
+  e.stopPropagation();
+  const dx = e.clientX - fireLastX;
+  const dy = e.clientY - fireLastY;
+  fireLastX = e.clientX;
+  fireLastY = e.clientY;
+  aimController.applyDragDelta(dx, dy, firePointerType);
 });
 
 btnFire.addEventListener('pointerup', (e) => {

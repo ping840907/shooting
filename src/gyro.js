@@ -269,6 +269,12 @@ export class GyroAimController {
     this.lastPointerY = event.clientY;
   }
 
+  applyDragDelta(dx, dy, pointerType = 'touch') {
+    if (this.isPointerLocked) return;
+    const scale = (pointerType === 'touch' ? 0.004 : 0.0032) * this.mouseSensitivity;
+    this._applyLookDelta(-dx * scale, -dy * scale);
+  }
+
   _onPointerMove(event) {
     if (!this.isDragging || event.pointerId !== this.activePointerId) return;
     const dx = event.clientX - this.lastPointerX;
@@ -280,8 +286,7 @@ export class GyroAimController {
       this.dragMoved = true;
     }
 
-    const scale = (this.activePointerType === 'touch' ? 0.004 : 0.0032) * this.mouseSensitivity;
-    this._applyLookDelta(-dx * scale, -dy * scale);
+    this.applyDragDelta(dx, dy, this.activePointerType);
   }
 
   _onPointerUp(event) {
