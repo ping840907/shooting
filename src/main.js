@@ -111,6 +111,8 @@ const state = {
   audioEnabled: true,
   isCharging: false,
   chargeTime: 0,
+  kaiQueuedRatio: null,
+  kaiOverstretched: false,
   primaryHeldSources: new Set(), // 'space' | 'button' | 'mouse' -> allows simultaneous multi-input hold!
   primaryCd: 0,
   cooldowns: {
@@ -408,6 +410,8 @@ function selectCharacter(charId) {
   state.activeChar = charId;
   state.isCharging = false;
   state.chargeTime = 0;
+  state.kaiQueuedRatio = null;
+  state.kaiOverstretched = false;
   state.primaryHeldSources.clear();
   btnFire.classList.remove('is-charging');
   viewmodels.setCharge(0);
@@ -514,15 +518,21 @@ function updateCooldownUI() {
 }
 
 // ==================== COMBAT ACTIONS ====================
+function beginKaiCharge() {
+  if (state.isCharging || state.activeChar !== 'kai' || state.mode !== 'playing') return;
+  state.isCharging = true;
+  state.chargeTime = 0;
+  state.kaiQueuedRatio = null;
+  btnFire.classList.add('is-charging');
+}
+
 function startPrimaryAction(source = 'button') {
   if (state.mode !== 'playing') return;
   sound.ensureContext();
   state.primaryHeldSources.add(source);
   if (state.activeChar === 'kai') {
-    if (state.primaryCd > 0 || state.isCharging) return;
-    state.isCharging = true;
-    state.chargeTime = 0;
-    btnFire.classList.add('is-charging');
+    state.kaiOverstretched = false;
+    beginKaiCharge();
   } else {
     fireInstantPrimary();
   }
@@ -530,6 +540,9 @@ function startPrimaryAction(source = 'button') {
 
 function releasePrimaryAction(source = 'button') {
   state.primaryHeldSources.delete(source);
+  if (state.primaryHeldSources.size === 0) {
+    state.kaiOverstretched = false;
+  }
   if (state.mode !== 'playing') return;
   if (state.activeChar === 'kai' && state.isCharging && state.primaryHeldSources.size === 0) {
     state.isCharging = false;
@@ -537,8 +550,13 @@ function releasePrimaryAction(source = 'button') {
     const ratio = Math.min(1, state.chargeTime / 0.95);
     state.chargeTime = 0;
     viewmodels.setCharge(0);
-    state.primaryCd = CHARACTERS.kai.skills.primary.cooldown;
-    weapons.fireKaiPrimary(ratio);
+    if (state.primaryCd <= 0) {
+      state.primaryCd = CHARACTERS.kai.skills.primary.cooldown;
+      weapons.fireKaiPrimary(ratio);
+    } else {
+      // Buffer quick-tap release so it fires the instant the short cooldown finishes
+      state.kaiQueuedRatio = ratio;
+    }
   }
 }
 
@@ -718,6 +736,12 @@ document.getElementById('btn-back-menu').addEventListener('click', () => {
   state.mode = 'menu';
   state.pressedCodes.clear();
   state.primaryHeldSources.clear();
+  state.isCharging = false;
+  state.chargeTime = 0;
+  state.kaiQueuedRatio = null;
+  state.kaiOverstretched = false;
+  btnFire.classList.remove('is-charging');
+  viewmodels.setCharge(0);
   resetPad();
   hud.classList.add('hidden');
   hud.setAttribute('aria-hidden', 'true');
@@ -902,6 +926,8 @@ window.addEventListener('keyup', (e) => {
 // Prevent stuck keys when window loses focus
 function clearAllHeldInputs() {
   state.pressedCodes.clear();
+  state.kaiQueuedRatio = null;
+  state.kaiOverstretched = false;
   if (state.primaryHeldSources.size > 0) {
     state.primaryHeldSources.clear();
     if (state.isCharging) {
@@ -1012,6 +1038,19 @@ function animate() {
 
     dashOverlay.classList.toggle('is-active', inPounce || zoomies);
 
+    // Fire buffered Kai quick-tap release the instant cooldown ends
+    if (state.activeChar === 'kai' && state.kaiQueuedRatio !== null && state.primaryCd <= 0) {
+      const queued = state.kaiQueuedRatio;
+      state.kaiQueuedRatio = null;
+      state.primaryCd = CHARACTERS.kai.skills.primary.cooldown;
+      weapons.fireKaiPrimary(queued);
+    }
+
+    // Ensure Kai begins charging immediately whenever primary is held (unless overstretched)
+    if (state.activeChar === 'kai' && !state.isCharging && !state.kaiOverstretched && state.primaryHeldSources.size > 0) {
+      beginKaiCharge();
+    }
+
     // Continuous auto-fire while holding Fire / Space for non-charge characters!
     if (state.primaryHeldSources.size > 0 && state.activeChar !== 'kai' && state.primaryCd <= 0) {
       fireInstantPrimary();
@@ -1074,6 +1113,7 @@ function animate() {
     if (state.chargeTime > 1.65) {
       state.isCharging = false;
       state.chargeTime = 0;
+      state.kaiOverstretched = true;
       state.primaryHeldSources.clear();
       btnFire.classList.remove('is-charging');
       viewmodels.setCharge(0);
