@@ -159,9 +159,9 @@ function getChalkBarrierTexture() {
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.fillText('不准過這條線！', 256, 170);
-  ctx.font = '700 26px "Noto Sans TC", sans-serif';
+  ctx.font = '700 24px "Noto Sans TC", sans-serif';
   ctx.fillStyle = 'rgba(255, 230, 109, 0.95)';
-  ctx.fillText('✕ 投射物無效・禁止通行 ✕', 256, 230);
+  ctx.fillText('✕ 阻擋對手與投射物・自己可穿過 ✕', 256, 230);
 
   cachedBarrierTex = new THREE.CanvasTexture(canvas);
   return cachedBarrierTex;
@@ -534,6 +534,7 @@ export class WeaponSystem {
 
     this.projectiles.push({
       kind: 'chalk',
+      owner: 'chalky',
       mesh,
       pos: start.clone(),
       vel,
@@ -658,6 +659,7 @@ export class WeaponSystem {
 
     this.projectiles.push({
       kind: 'eraser',
+      owner: 'chalky',
       mesh: eraserGroup,
       pos: start.clone(),
       vel,
@@ -675,7 +677,7 @@ export class WeaponSystem {
 
   castChalkySkill2() {
     // Fixed Chalk Barrier right in front of player (~3 people wide: 3.0m x 2.2m)
-    // Nullifies all projectiles passing through AND physically blocks passage!
+    // Nullifies opponent projectiles & blocks opponent passage; caster body & projectiles pass through!
     sound.playChalkLine();
     this.viewmodels.triggerFireRecoil(0.16);
 
@@ -737,6 +739,7 @@ export class WeaponSystem {
     this.scene.add(barrierGroup);
 
     this.chalkBarriers.push({
+      owner: 'chalky',
       group: barrierGroup,
       wallMesh,
       center: new THREE.Vector3(bx, 0, bz),
@@ -759,8 +762,9 @@ export class WeaponSystem {
     this.cb.onComicPop('粉筆結界！不准過線！', new THREE.Vector3(bx, 1.5, bz), '#ffe066', 1.2);
   }
 
-  checkBarrierHitSegment(p0, p1, shotLabel = '投射物') {
+  checkBarrierHitSegment(p0, p1, shotLabel = '投射物', shooterOwner = 'enemy') {
     for (const b of this.chalkBarriers) {
+      if (b.owner && b.owner === shooterOwner) continue;
       const hit = intersectSegmentOBB(p0, p1, b, 0.08);
       if (hit) {
         sound.playChalkHit();
@@ -1134,7 +1138,7 @@ export class WeaponSystem {
       p.mesh.rotation.x += dt * 14;
       p.mesh.rotation.y += dt * 11;
 
-      // Check Chalky's fixed Chalk Barriers first: nullify ALL projectiles passing through!
+      // Check Chalky's fixed Chalk Barriers first: nullify non-caster projectiles passing through!
       let consumed = false;
       if (this.chalkBarriers.length > 0) {
         const labelMap = {
@@ -1144,7 +1148,12 @@ export class WeaponSystem {
           chalk: '粉筆',
           eraser: '板擦',
         };
-        const barrierHitPt = this.checkBarrierHitSegment(prevPos, p.pos, labelMap[p.kind] || '投射物');
+        const barrierHitPt = this.checkBarrierHitSegment(
+          prevPos,
+          p.pos,
+          labelMap[p.kind] || '投射物',
+          p.owner || 'other'
+        );
         if (barrierHitPt) {
           consumed = true;
         }

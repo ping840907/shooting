@@ -270,7 +270,7 @@ function getHorizontalBasis() {
   return { forward, right };
 }
 
-function resolvePlayerPosition(pos, allowOverLowDesks = false, barriers = []) {
+function resolvePlayerPosition(pos, allowOverLowDesks = false, barriers = [], activeChar = null) {
   const { bounds, colliders } = classroom;
   const pad = 0.48;
   pos.x = THREE.MathUtils.clamp(pos.x, bounds.minX + pad, bounds.maxX - pad);
@@ -306,8 +306,9 @@ function resolvePlayerPosition(pos, allowOverLowDesks = false, barriers = []) {
     }
   }
 
-  // Block passage through Chalky's fixed 3-person-wide Chalk Barriers (blocks walking & Dog Pounce!)
+  // Block passage through Chalky's fixed 3-person-wide Chalk Barriers for non-casters (caster can pass through!)
   for (const bar of barriers) {
+    if (bar.owner && bar.owner === activeChar) continue;
     const relX = pos.x - bar.center.x;
     const relZ = pos.z - bar.center.z;
     const lx = relX * bar.right.x + relZ * bar.right.z;
@@ -1022,7 +1023,7 @@ function animate() {
 
     camera.position.x += moveVec.x;
     camera.position.z += moveVec.z;
-    resolvePlayerPosition(camera.position, inPounce, weapons.chalkBarriers);
+    resolvePlayerPosition(camera.position, inPounce, weapons.chalkBarriers, state.activeChar);
 
     const runSpeed = moveVec.length() / Math.max(dt, 0.001);
     viewmodels.setRunSpeed(runSpeed);
@@ -1071,7 +1072,7 @@ function animate() {
     weapons.isDogCatchActive(),
     weapons.isKaiCradleActive(),
     classroom.colliders,
-    (p0, p1, label) => weapons.checkBarrierHitSegment(p0, p1, label)
+    (p0, p1, label) => weapons.checkBarrierHitSegment(p0, p1, label, 'enemy')
   );
   weapons.update(dt, elapsed, state.combo);
 
