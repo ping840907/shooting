@@ -47,8 +47,8 @@ export const CHARACTERS = {
     role: '板擦標記 × 結界防禦',
     color: '#2d8a75',
     accentHex: 0x2d8a75,
-    passiveName: '板擦偵測 × 霧中不認帳（輸一半）',
-    passiveDesc: '板擦煙霧與大招大霧會標記範圍內對手；身處煙霧中被擊中時可不認帳，氣勢與得分皆減半！',
+    passiveName: '板擦偵測 × 自霧不認帳（輸一半）',
+    passiveDesc: '板擦與大招濃霧會標記範圍內對手；僅在自己製造的煙霧中被擊中時可不認帳，氣勢與得分皆減半！',
     fireLabel: '粉筆飛鏢',
     fireIcon: '🖍️',
     skills: {
@@ -89,21 +89,21 @@ export const CHARACTERS = {
     color: '#2c8bd6',
     accentHex: 0x2c8bd6,
     passiveName: '想像力共鳴（連擊特效）',
-    passiveDesc: '子彈存在於腦中，射擊零延遲！單發 12 傷（需 9 發打倒 1 靶），連擊越高特效越浮誇！',
+    passiveDesc: '子彈存在於腦中，射擊零延遲！單發 15 傷（需 7 發打倒 1 靶），連擊越高特效越浮誇！',
     fireLabel: '砰！射擊',
     fireIcon: '👉',
     skills: {
       primary: {
         name: '「砰！」手指手槍',
         comic: '砰！',
-        desc: '零延遲光速命中（12 傷，9 發打倒 1 靶），畫出漫畫雷射與指尖吹煙。',
+        desc: '零延遲光速命中（15 傷，7 發打倒 1 靶），畫出漫畫雷射與指尖吹煙。',
         cooldown: 0.24,
       },
       skill1: {
         name: '雙指噠噠噠',
         icon: '✨',
         comic: '噠噠噠！咻咻！',
-        desc: '雙手手指槍 3.2 秒超高速連發（射速 +50%，每發 12 傷）。',
+        desc: '雙手手指槍 3.2 秒超高速連發（射速 +50%，每發 15 傷）。',
         cooldown: 8,
       },
       skill2: {

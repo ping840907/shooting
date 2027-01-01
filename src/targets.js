@@ -118,33 +118,71 @@ function createCardboardTexture(style, tagged = false) {
   return tex;
 }
 
-function createPaperAirplaneMesh() {
-  const group = new THREE.Group();
-  const mat = new THREE.MeshToonMaterial({ color: 0xfffef8, side: THREE.DoubleSide });
-  const stripeMat = new THREE.MeshToonMaterial({ color: 0xea5b2b, side: THREE.DoubleSide });
+const AIRPLANE_PALETTES = [
+  { body: 0x1d4ed8, stripe: 0xffd166, keel: 0x1e3a8a, trim: 0x0f172a }, // Cobalt Blue + Gold
+  { body: 0xdc2626, stripe: 0xffd166, keel: 0x991b1b, trim: 0x1f2937 }, // Crimson Red + Gold
+  { body: 0x0f766e, stripe: 0xff924c, keel: 0x134e4a, trim: 0x0f172a }, // Deep Teal + Coral
+];
 
+function createPaperAirplaneMesh(palette = AIRPLANE_PALETTES[0]) {
+  const group = new THREE.Group();
+  const mat = new THREE.MeshToonMaterial({ color: palette.body, side: THREE.DoubleSide });
+  const stripeMat = new THREE.MeshToonMaterial({ color: palette.stripe, side: THREE.DoubleSide });
+  const keelMat = new THREE.MeshToonMaterial({ color: palette.keel, side: THREE.DoubleSide });
+  const trimMat = new THREE.MeshBasicMaterial({ color: palette.trim });
+
+  // Built with sharp nose tip at +Z (+0.66) and wide delta tail at -Z (-0.42)
+  // so Object3D.lookAt(nextPos) always points the nose strictly forward!
   const wingGeo = new THREE.BufferGeometry();
   const vertices = new Float32Array([
-    0, 0, -0.55,
-    -0.42, 0.04, 0.35,
-    0, -0.02, 0.25,
-
-    0, 0, -0.55,
-    0, -0.02, 0.25,
-    0.42, 0.04, 0.35,
-
-    0, 0, -0.55,
-    0, -0.15, 0.22,
-    0, -0.02, 0.25,
+    // Left wing
+    0, 0, 0.66,
+    -0.5, 0.05, -0.42,
+    0, -0.02, -0.3,
+    // Right wing
+    0, 0, 0.66,
+    0, -0.02, -0.3,
+    0.5, 0.05, -0.42,
   ]);
   wingGeo.setAttribute('position', new THREE.BufferAttribute(vertices, 3));
   wingGeo.computeVertexNormals();
-  const mesh = new THREE.Mesh(wingGeo, mat);
-  group.add(mesh);
+  const wingMesh = new THREE.Mesh(wingGeo, mat);
+  group.add(wingMesh);
 
-  const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.02, 0.55), stripeMat);
-  stripe.position.set(0, 0.02, -0.05);
+  // Under-belly keel fin (high contrast when viewed from below!)
+  const keelGeo = new THREE.BufferGeometry();
+  const keelVerts = new Float32Array([
+    0, 0, 0.66,
+    0, -0.2, -0.28,
+    0, -0.02, -0.3,
+  ]);
+  keelGeo.setAttribute('position', new THREE.BufferAttribute(keelVerts, 3));
+  keelGeo.computeVertexNormals();
+  const keelMesh = new THREE.Mesh(keelGeo, keelMat);
+  group.add(keelMesh);
+
+  // Bold center racing stripe along spine (visible from both top and bottom)
+  const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.032, 0.68), stripeMat);
+  stripe.position.set(0, 0.012, 0.06);
   group.add(stripe);
+
+  // Bright nose tip cone so flight direction is unmistakable
+  const nose = new THREE.Mesh(new THREE.ConeGeometry(0.065, 0.22, 6), stripeMat);
+  nose.rotation.x = Math.PI / 2;
+  nose.position.set(0, 0, 0.58);
+  group.add(nose);
+
+  // High-contrast dark ink leading-edge rails aligned exactly along the delta wings
+  const addEdge = (a, b) => {
+    const dir = b.clone().sub(a);
+    const rail = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, dir.length(), 6), trimMat);
+    rail.position.copy(a).add(b).multiplyScalar(0.5);
+    rail.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.normalize());
+    group.add(rail);
+  };
+  const nosePt = new THREE.Vector3(0, 0, 0.66);
+  addEdge(nosePt, new THREE.Vector3(-0.5, 0.05, -0.42));
+  addEdge(nosePt, new THREE.Vector3(0.5, 0.05, -0.42));
 
   return group;
 }
@@ -279,7 +317,8 @@ export class TargetManager {
       { radiusX: 5.5, radiusZ: 4.2, centerZ: -7.5, height: 4.2, speed: -0.88, phase: 2.3 },
       { radiusX: 7.4, radiusZ: 4.6, centerZ: 0.2, height: 3.85, speed: 0.65, phase: 4.1 },
     ].forEach((cfg, idx) => {
-      const plane = createPaperAirplaneMesh();
+      const plane = createPaperAirplaneMesh(AIRPLANE_PALETTES[idx % AIRPLANE_PALETTES.length]);
+      plane.scale.setScalar(1.15);
       this.scene.add(plane);
 
       const markOutline = new THREE.Mesh(
@@ -534,14 +573,17 @@ export class TargetManager {
             t.pivot.rotation.z = 0;
           }
         } else {
-          const angle = elapsed * t.cfg.speed + t.cfg.phase;
+          // Reversed flight orbit; mesh nose is on +Z so lookAt(nextPos) flies strictly nose-first!
+          const angle = -elapsed * t.cfg.speed + t.cfg.phase;
           const x = Math.cos(angle) * t.cfg.radiusX;
           const z = t.cfg.centerZ + Math.sin(angle) * t.cfg.radiusZ;
           const y = t.cfg.height + Math.sin(elapsed * 2.1 + t.cfg.phase) * 0.22;
-          const nextX = Math.cos(angle + 0.08 * Math.sign(t.cfg.speed)) * t.cfg.radiusX;
-          const nextZ = t.cfg.centerZ + Math.sin(angle + 0.08 * Math.sign(t.cfg.speed)) * t.cfg.radiusZ;
+          const nextAngle = angle - 0.08 * Math.sign(t.cfg.speed);
+          const nextX = Math.cos(nextAngle) * t.cfg.radiusX;
+          const nextZ = t.cfg.centerZ + Math.sin(nextAngle) * t.cfg.radiusZ;
+          const nextY = t.cfg.height + Math.sin((elapsed + 0.08) * 2.1 + t.cfg.phase) * 0.22;
           t.pivot.position.set(x, y, z);
-          t.pivot.lookAt(nextX, y, nextZ);
+          t.pivot.lookAt(nextX, nextY, nextZ);
         }
       }
     }

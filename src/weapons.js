@@ -249,8 +249,9 @@ export class WeaponSystem {
     this.tempEffects.push({ kind: 'beam', mesh, life, maxLife: life });
   }
 
-  isPointInSmoke(pos) {
+  isPointInSmoke(pos, ownerId = null) {
     for (const cloud of this.smokeClouds) {
+      if (ownerId && cloud.ownerId !== ownerId) continue;
       const horiz = Math.hypot(pos.x - cloud.center.x, pos.z - cloud.center.z);
       if (horiz <= cloud.radius + 1.45 && Math.abs(pos.y - cloud.center.y) <= cloud.radius + 1.5) {
         return true;
@@ -259,9 +260,10 @@ export class WeaponSystem {
     return false;
   }
 
-  isPlayerInSmoke() {
+  isPlayerInSmoke(ownerId = 'player-chalky') {
     for (const cloud of this.smokeClouds) {
-      if (cloud.center.distanceTo(this.camera.position) < cloud.radius + 3.2) {
+      if (ownerId && cloud.ownerId !== ownerId) continue;
+      if (cloud.center.distanceTo(this.camera.position) < cloud.radius + 2.2) {
         return true;
       }
     }
@@ -269,7 +271,8 @@ export class WeaponSystem {
   }
 
   _registerTargetHit(target, damage, worldPos, comicWord, comicColor, markDuration = 0, scoreOpts = {}) {
-    const denyHalf = Boolean(target.isChalkyTarget && this.isPointInSmoke(worldPos));
+    // Only trigger Chalky's deny-half passive inside smoke clouds created by THAT specific Chalky
+    const denyHalf = Boolean(target.isChalkyTarget && this.isPointInSmoke(worldPos, target.id));
     const res = this.targets.applyHit(target, damage, {
       markDuration,
       denyHalf,
@@ -588,7 +591,14 @@ export class WeaponSystem {
     return markedCount;
   }
 
-  _spawnChalkSmokeCloud(center, radius = 2.45, duration = 7.0, colorful = false, marksTargets = false) {
+  _spawnChalkSmokeCloud(
+    center,
+    radius = 2.45,
+    duration = 7.0,
+    colorful = false,
+    marksTargets = false,
+    ownerId = 'player-chalky'
+  ) {
     const group = new THREE.Group();
     group.position.copy(center);
     group.position.y = Math.max(0.85, Math.min(2.4, center.y));
@@ -629,6 +639,7 @@ export class WeaponSystem {
       maxLife: duration,
       colorful,
       marksTargets,
+      ownerId,
     });
 
     this.cb.onComicPop(
@@ -863,8 +874,8 @@ export class WeaponSystem {
       endPoint = firstTarget.point.clone();
       const target = firstTarget.object.userData.target;
       if (target) {
-        // Primary and Rapid both deal 12 dmg/shot (9 hits per 100-vibe target)
-        const dmg = 12;
+        // Primary and Rapid both deal 15 dmg/shot (7 hits per 100-vibe target)
+        const dmg = 15;
         const scoreOpts = { hitScore: 4, tagOutBonus: -40 };
         const word = isRapid ? '噠！' : (combo >= 4 ? '連發砰！' : '砰！');
         this._registerTargetHit(target, dmg, endPoint, word, '#7cd4ff', 0, scoreOpts);
@@ -1339,6 +1350,7 @@ export class WeaponSystem {
 
     // Update 3D Chalk Smoke Clouds
     let maxSmokeInfluence = 0;
+    let inOwnSmoke = false;
     for (let i = this.smokeClouds.length - 1; i >= 0; i--) {
       const cloud = this.smokeClouds[i];
       cloud.life -= dt;
@@ -1362,6 +1374,9 @@ export class WeaponSystem {
       const dist = cloud.center.distanceTo(this.camera.position);
       if (dist < cloud.radius + 2.2) {
         maxSmokeInfluence = Math.max(maxSmokeInfluence, alpha * 0.72);
+        if (cloud.ownerId === 'player-chalky') {
+          inOwnSmoke = true;
+        }
       }
 
       if (cloud.life <= 0) {
@@ -1369,7 +1384,7 @@ export class WeaponSystem {
         this.smokeClouds.splice(i, 1);
       }
     }
-    this.cb.onSmokeDepth(maxSmokeInfluence);
+    this.cb.onSmokeDepth(maxSmokeInfluence, inOwnSmoke);
 
     // Update Chalky's Fixed Chalk Barriers
     for (let i = this.chalkBarriers.length - 1; i >= 0; i--) {
