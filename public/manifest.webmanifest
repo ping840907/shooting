@@ -1,0 +1,19 @@
+{
+  "name": "下課十分鐘：想像力特攻隊",
+  "short_name": "想像力特攻隊",
+  "description": "支援手機陀螺儀瞄準的 3D 卡通風格教室第一人稱射擊遊戲",
+  "start_url": "./",
+  "scope": "./",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "background_color": "#e9c98f",
+  "theme_color": "#1f4b39",
+  "icons": [
+    {
+      "src": "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 192 192'%3E%3Crect width='192' height='192' rx='36' fill='%231f4b39'/%3E%3Ccircle cx='96' cy='96' r='64' fill='none' stroke='%23faf4e6' stroke-width='12'/%3E%3Ccircle cx='96' cy='96' r='22' fill='%23f3b334'/%3E%3C/svg%3E",
+      "sizes": "192x192",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}

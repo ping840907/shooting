@@ -33,6 +33,7 @@ const btnRecenter = document.getElementById('btn-recenter');
 const gyroReadout = document.getElementById('gyro-readout');
 const btnAudioToggle = document.getElementById('btn-audio-toggle');
 const btnSettingsToggle = document.getElementById('btn-settings-toggle');
+const btnFullscreen = document.getElementById('btn-fullscreen');
 const settingsPopover = document.getElementById('settings-popover');
 const gyroSensSlider = document.getElementById('gyro-sens-slider');
 const gyroSensVal = document.getElementById('gyro-sens-val');
@@ -788,10 +789,14 @@ document.querySelectorAll('.switch-chip').forEach((chip) => {
 document.getElementById('btn-start-play').addEventListener('click', () => {
   sound.ensureContext();
   sound.playSchoolBell();
+  if (isMobileLikeDevice()) {
+    enterFullscreenAndLandscape();
+  }
   state.mode = 'playing';
   startScreen.classList.add('hidden');
   hud.classList.remove('hidden');
   hud.setAttribute('aria-hidden', 'false');
+  resizeRenderer();
   const eyeH = (MOVE_PROFILES[state.activeChar] || MOVE_PROFILES.kai).eyeHeight;
   camera.position.set(HOME_POS.x, eyeH, HOME_POS.z);
   aimController.recenter();
@@ -1018,11 +1023,110 @@ document.addEventListener('visibilitychange', () => {
   if (document.hidden) clearAllHeldInputs();
 });
 
-window.addEventListener('resize', () => {
-  camera.aspect = window.innerWidth / window.innerHeight;
+function isMobileLikeDevice() {
+  const coarse = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
+  const mobileUA = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '');
+  return coarse || mobileUA;
+}
+
+function getFullscreenElement() {
+  return document.fullscreenElement || document.webkitFullscreenElement || null;
+}
+
+function syncFullscreenButton() {
+  if (!btnFullscreen) return;
+  const active = Boolean(getFullscreenElement());
+  btnFullscreen.classList.toggle('is-on', active);
+  btnFullscreen.textContent = active ? '🗗' : '⛶';
+  btnFullscreen.title = active ? '離開全螢幕' : '切換全螢幕與橫向模式';
+}
+
+function resizeRenderer() {
+  const vv = window.visualViewport;
+  const width = Math.max(1, Math.round(vv ? vv.width : window.innerWidth));
+  const height = Math.max(1, Math.round(vv ? vv.height : window.innerHeight));
+  camera.aspect = width / height;
   camera.updateProjectionMatrix();
-  renderer.setSize(window.innerWidth, window.innerHeight);
-});
+  renderer.setSize(width, height, false);
+}
+
+async function enterFullscreenAndLandscape(showFallbackTip = false) {
+  const docEl = document.documentElement;
+  const req = docEl.requestFullscreen || docEl.webkitRequestFullscreen;
+  let entered = Boolean(getFullscreenElement());
+  if (req && !entered) {
+    try {
+      const res = docEl.requestFullscreen
+        ? docEl.requestFullscreen({ navigationUI: 'hide' })
+        : docEl.webkitRequestFullscreen();
+      if (res && typeof res.then === 'function') await res;
+      entered = Boolean(getFullscreenElement());
+    } catch (_) {
+      entered = false;
+    }
+  }
+  if (screen.orientation && typeof screen.orientation.lock === 'function') {
+    try {
+      await screen.orientation.lock('landscape');
+    } catch (_) {
+      // Orientation lock requires fullscreen support (e.g. Android Chrome)
+    }
+  }
+  if (!entered && showFallbackTip) {
+    spawnComicPop('此瀏覽器不支援全螢幕，請橫拿或加入主畫面', null, '#ffe066', 0.9);
+  }
+  syncFullscreenButton();
+  resizeRenderer();
+}
+
+async function exitFullscreenMode() {
+  const exit = document.exitFullscreen || document.webkitExitFullscreen;
+  if (exit && getFullscreenElement()) {
+    try {
+      const res = exit.call(document);
+      if (res && typeof res.then === 'function') await res;
+    } catch (_) {
+      // Ignore
+    }
+  }
+  if (screen.orientation && typeof screen.orientation.unlock === 'function') {
+    try {
+      screen.orientation.unlock();
+    } catch (_) {
+      // Ignore
+    }
+  }
+  syncFullscreenButton();
+  resizeRenderer();
+}
+
+if (btnFullscreen) {
+  btnFullscreen.addEventListener('click', () => {
+    btnFullscreen.blur();
+    if (getFullscreenElement()) {
+      exitFullscreenMode();
+    } else {
+      enterFullscreenAndLandscape(true);
+    }
+  });
+}
+
+function handleViewportChange() {
+  syncFullscreenButton();
+  resizeRenderer();
+  // Mobile browsers sometimes report final innerHeight/visualViewport a tick after rotation
+  setTimeout(resizeRenderer, 150);
+}
+
+window.addEventListener('resize', handleViewportChange);
+window.addEventListener('orientationchange', handleViewportChange);
+document.addEventListener('fullscreenchange', handleViewportChange);
+document.addEventListener('webkitfullscreenchange', handleViewportChange);
+if (window.visualViewport) {
+  window.visualViewport.addEventListener('resize', resizeRenderer);
+}
+resizeRenderer();
+syncFullscreenButton();
 
 // ==================== INITIALIZE & MAIN LOOP ====================
 selectCharacter('kai');
