@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { CHARACTERS, CHARACTER_ORDER, getDossierTabHtml } from './characters.js';
 import { sound } from './audio.js';
 import { GyroAimController } from './gyro.js';
+import { GamepadController } from './gamepad.js';
 import { buildClassroom } from './classroom.js';
 import { TargetManager } from './targets.js';
 import { ViewmodelRig } from './viewmodels.js';
@@ -174,7 +175,7 @@ function spawnComicPop(text, worldPos, bgColor = '#ffd166', scale = 1.0) {
 // ==================== TARGETS & WEAPONS ====================
 let weapons = null;
 
-const targetManager = new TargetManager(scene, (result, worldPos, shotLabel = '紙團') => {
+function handleEnemyHitPlayer(result, worldPos, shotLabel = '投射物') {
   if (result === 'reflected') {
     sound.playCradleReflect();
     viewmodels.triggerCradleSnap();
@@ -203,7 +204,9 @@ const targetManager = new TargetManager(scene, (result, worldPos, shotLabel = '�
     sound.playChalkHit();
     spawnComicPop(`${shotLabel}敲到頭！咚！`, null, '#fff5d6', 1.0);
   }
-});
+}
+
+const targetManager = new TargetManager(scene, handleEnemyHitPlayer);
 
 if (import.meta.env.DEV) {
   window.__targets = targetManager;
@@ -221,7 +224,6 @@ if (import.meta.env.DEV) {
 }
 
 targetManager.onGuardBlock = (target, worldPos, text) => {
-  sound.playShieldBounce();
   spawnComicPop(text, worldPos, '#dbeafe', 1.05);
 };
 
@@ -245,6 +247,7 @@ weapons = new WeaponSystem(
       }
     },
     onComicPop: spawnComicPop,
+    onEnemyHitPlayer: handleEnemyHitPlayer,
     onHitmarker: () => {
       state.hitmarkerTimer = 0.14;
       hitmarker.classList.add('is-hit');
@@ -269,11 +272,36 @@ weapons = new WeaponSystem(
     },
   }
 );
+targetManager.setWeaponSystem(weapons);
+
+// ==================== GAMEPAD CONTROLLER ====================
+const gamepadController = new GamepadController({
+  onLookDelta: (dyaw, dpitch) => aimController._applyLookDelta(dyaw, dpitch),
+  onPrimaryPress: () => startPrimaryAction('gamepad'),
+  onPrimaryRelease: () => releasePrimaryAction('gamepad'),
+  onSkill: (slot) => castSkill(slot),
+  onSelectChar: (charId) => selectCharacter(charId),
+  onRecenter: () => {
+    aimController.recenter();
+    spawnComicPop('🎯 視角已校準！', null, '#e5f6f2', 0.95);
+  },
+  onStartPlay: () => {
+    const startBtn = document.getElementById('btn-start-play');
+    if (startBtn) startBtn.click();
+  },
+  onBackMenu: () => {
+    const backBtn = document.getElementById('btn-back-menu');
+    if (backBtn) backBtn.click();
+  },
+  onConnectionChange: (connected) => {
+    spawnComicPop(connected ? '🎮 遊戲手把已連線！' : '🎮 遊戲手把已斷線', null, connected ? '#5de0c0' : '#e5e7eb', 1.0);
+  },
+});
 
 // ==================== UNIVERSAL PLAYER MOVEMENT & COLLISION ====================
 function getMoveInputLocal() {
-  let right = state.padVec.x;
-  let forward = state.padVec.y;
+  let right = state.padVec.x + gamepadController.moveRight;
+  let forward = state.padVec.y + gamepadController.moveForward;
   const codes = state.pressedCodes;
   if (codes.has('KeyD') || codes.has('ArrowRight')) right += 1;
   if (codes.has('KeyA') || codes.has('ArrowLeft')) right -= 1;
@@ -331,8 +359,9 @@ function resolvePlayerPosition(pos, allowOverLowDesks = false, barriers = [], ac
   }
 
   // Block passage through Chalky's fixed 3-person-wide Chalk Barriers for non-casters (caster can pass through!)
+  const playerOwnerId = activeChar === 'chalky' ? 'player-chalky' : null;
   for (const bar of barriers) {
-    if (bar.owner && bar.owner === activeChar) continue;
+    if (bar.owner && bar.owner === playerOwnerId) continue;
     const relX = pos.x - bar.center.x;
     const relZ = pos.z - bar.center.z;
     const lx = relX * bar.right.x + relZ * bar.right.z;
@@ -1168,6 +1197,7 @@ function animate() {
   const dt = Math.min(clock.getDelta(), 0.05);
   const elapsed = clock.elapsedTime;
 
+  gamepadController.update(dt, state.mode, aimController.mouseSensitivity);
   classroom.update(dt, elapsed);
   aimController.update(dt, state.mode !== 'playing', elapsed);
 

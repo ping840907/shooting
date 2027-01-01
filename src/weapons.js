@@ -279,7 +279,24 @@ export class WeaponSystem {
       hitScore: scoreOpts.hitScore,
       tagOutBonus: scoreOpts.tagOutBonus,
     });
-    if (!res.hit) return;
+    if (!res.hit) {
+      if (res.guarded) {
+        const now = performance.now() / 1000;
+        if (res.guardKind === 'cradle') {
+          if (!target.lastReflectAt || now - target.lastReflectAt > 0.45) {
+            target.lastReflectAt = now;
+            this._spawnEnemyReflectedShot(target, worldPos);
+          }
+        } else if (res.guardKind === 'catch') {
+          sound.playDogCatchChomp();
+          this.spawnCatchBurst(worldPos);
+        } else if (res.guardKind === 'shield') {
+          sound.playShieldBounce();
+          this._spawnImpactParticles(worldPos, 0x5cc8ff, 8, 3.0, 0.36);
+        }
+      }
+      return;
+    }
 
     this.cb.onHitmarker();
     if (res.deniedHalf) {
@@ -311,6 +328,66 @@ export class WeaponSystem {
   }
 
   // ==================== KAI (橡皮筋神射手) ====================
+  _spawnRubberBand({
+    start,
+    vel,
+    charge = 0.08,
+    team = 'player',
+    ownerId = 'player-kai',
+    colorHex = null,
+    radius = null,
+    tube = null,
+    scale = null,
+    gravity = null,
+    damage = null,
+    hitScore = null,
+    tagOutBonus = null,
+    showPoints = true,
+    bouncesLeft = null,
+    restitution = null,
+    quietBounce = false,
+    life = 4.2,
+    comic = null,
+    color = null,
+  }) {
+    const c = THREE.MathUtils.clamp(charge, 0, 1);
+    const bandColor = colorHex ?? (c >= 0.9 ? 0xff3b00 : (c >= 0.45 ? 0xff9f1c : 0xf48c06));
+    const bandMesh = new THREE.Mesh(
+      new THREE.TorusGeometry(radius ?? (0.062 + c * 0.018), tube ?? (0.015 + c * 0.005), 8, 16),
+      new THREE.MeshToonMaterial({ color: bandColor })
+    );
+    bandMesh.position.copy(start);
+    if (scale) {
+      bandMesh.scale.set(scale[0], scale[1], scale[2]);
+    } else {
+      bandMesh.scale.set(1.5, 0.65, 1);
+    }
+    this.scene.add(bandMesh);
+
+    this.projectiles.push({
+      kind: 'rubber',
+      team,
+      ownerId,
+      mesh: bandMesh,
+      pos: start.clone(),
+      vel,
+      gravity: gravity ?? Math.max(1.8, 7.6 - c * 5.2),
+      damage: damage ?? Math.round(22 + c * 68 + (c >= 0.95 ? 10 : 0)),
+      hitScore: hitScore ?? Math.round(10 + Math.pow(c, 1.35) * 65),
+      tagOutBonus: tagOutBonus ?? Math.round(Math.pow(c, 1.35) * 45),
+      showPoints,
+      bouncesLeft: bouncesLeft ?? (c >= 0.6 ? 3 : 2),
+      bounceCount: 0,
+      restitution: restitution ?? (0.85 + c * 0.07),
+      quietBounce,
+      life,
+      comic: comic ?? (c >= 0.9 ? '滿蓄啪！！' : (c >= 0.45 ? '蓄力啪！' : '啪！')),
+      color: color ?? (c >= 0.9 ? '#ffca3a' : '#ff9f43'),
+      colorHex: colorHex ?? (c >= 0.9 ? 0xffca3a : 0xffb703),
+      shotLabel: '橡皮筋',
+    });
+  }
+
   fireKaiPrimary(charge = 0.08) {
     const c = THREE.MathUtils.clamp(charge, 0, 1);
     sound.playRubberSnap(c);
@@ -320,35 +397,13 @@ export class WeaponSystem {
     const start = this.viewmodels.getMuzzleWorldPos(this.camera);
     const dir = this._getAimDir();
     const speed = 17 + c * 27;
-    const damage = Math.round(22 + c * 68 + (c >= 0.95 ? 10 : 0));
-    const hitScore = Math.round(10 + Math.pow(c, 1.35) * 65);
-    const tagOutBonus = Math.round(Math.pow(c, 1.35) * 45);
 
-    const bandMesh = new THREE.Mesh(
-      new THREE.TorusGeometry(0.062 + c * 0.018, 0.015 + c * 0.005, 8, 16),
-      new THREE.MeshToonMaterial({ color: c >= 0.9 ? 0xff3b00 : (c >= 0.45 ? 0xff9f1c : 0xf48c06) })
-    );
-    bandMesh.position.copy(start);
-    bandMesh.scale.set(1.5, 0.65, 1);
-    this.scene.add(bandMesh);
-
-    this.projectiles.push({
-      kind: 'rubber',
-      mesh: bandMesh,
-      pos: start.clone(),
+    this._spawnRubberBand({
+      start,
       vel: dir.multiplyScalar(speed),
-      gravity: Math.max(1.8, 7.6 - c * 5.2),
-      damage,
-      hitScore,
-      tagOutBonus,
-      showPoints: true,
-      bouncesLeft: c >= 0.6 ? 3 : 2,
-      bounceCount: 0,
-      restitution: 0.85 + c * 0.07,
-      life: 4.2,
-      comic: c >= 0.9 ? '滿蓄啪！！' : (c >= 0.45 ? '蓄力啪！' : '啪！'),
-      color: c >= 0.9 ? '#ffca3a' : '#ff9f43',
-      colorHex: c >= 0.9 ? 0xffca3a : 0xffb703,
+      charge: c,
+      team: 'player',
+      ownerId: 'player-kai',
     });
   }
 
@@ -374,31 +429,27 @@ export class WeaponSystem {
           .addScaledVector(upAxis, (Math.random() - 0.5) * 0.035)
           .normalize();
 
-        const mesh = new THREE.Mesh(
-          new THREE.TorusGeometry(0.058, 0.015, 8, 14),
-          new THREE.MeshToonMaterial({ color: RAINBOW_COLORS[idx % RAINBOW_COLORS.length] })
-        );
-        mesh.position.copy(start);
-        this.scene.add(mesh);
-
-        this.projectiles.push({
-          kind: 'rubber',
-          mesh,
-          pos: start.clone(),
+        this._spawnRubberBand({
+          start,
           vel: dir.multiplyScalar(25),
+          charge: 0.4,
+          team: 'player',
+          ownerId: 'player-kai',
+          colorHex: RAINBOW_COLORS[idx % RAINBOW_COLORS.length],
+          radius: 0.058,
+          tube: 0.015,
+          scale: [1, 1, 1],
           gravity: 4.5,
           damage: 24,
           hitScore: 14,
           tagOutBonus: 0,
           showPoints: false,
           bouncesLeft: 1,
-          bounceCount: 0,
           restitution: 0.82,
           quietBounce: true,
           life: 2.6,
           comic: '啪！',
           color: '#ffb703',
-          colorHex: RAINBOW_COLORS[idx % RAINBOW_COLORS.length],
         });
       }, idx * 75);
       this.kaiRulerBurstTimeouts.push(tid);
@@ -531,6 +582,32 @@ export class WeaponSystem {
   }
 
   // ==================== CHALKY (值日生小粉) ====================
+  _spawnChalkProjectile(start, vel, colorHex, team = 'player', ownerId = 'player-chalky') {
+    const mesh = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.024, 0.024, 0.2, 10),
+      new THREE.MeshToonMaterial({ color: colorHex })
+    );
+    mesh.position.copy(start);
+    this.scene.add(mesh);
+
+    this.projectiles.push({
+      kind: 'chalk',
+      team,
+      ownerId,
+      mesh,
+      pos: start.clone(),
+      vel,
+      gravity: 7.5,
+      damage: 34,
+      colorHex,
+      bouncesLeft: 0,
+      life: 2.6,
+      comic: '叩！',
+      color: '#ffffff',
+      shotLabel: '粉筆',
+    });
+  }
+
   fireChalkyPrimary() {
     sound.playChalkThrow();
     this.viewmodels.triggerFireRecoil(0.14);
@@ -542,31 +619,10 @@ export class WeaponSystem {
 
     const start = this.viewmodels.getMuzzleWorldPos(this.camera);
     const dir = this._getAimDir();
-
-    const mesh = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.024, 0.024, 0.2, 10),
-      new THREE.MeshToonMaterial({ color: colorHex })
-    );
-    mesh.position.copy(start);
-    this.scene.add(mesh);
-
     const vel = dir.multiplyScalar(21);
     vel.y += 1.2;
 
-    this.projectiles.push({
-      kind: 'chalk',
-      owner: 'chalky',
-      mesh,
-      pos: start.clone(),
-      vel,
-      gravity: 7.5,
-      damage: 34,
-      colorHex,
-      bouncesLeft: 0,
-      life: 2.6,
-      comic: '叩！',
-      color: '#ffffff',
-    });
+    this._spawnChalkProjectile(start, vel, colorHex, 'player', 'player-chalky');
   }
 
   _markTargetsInSmoke(center, radius, markDuration = 7.5, damage = 0, comicWord = '板擦標記！') {
@@ -650,25 +706,20 @@ export class WeaponSystem {
     );
   }
 
-  _detonateEraser(pos, directTarget = null) {
+  _detonateEraser(pos, directTarget = null, ownerId = 'player-chalky') {
     const radius = 2.45;
-    this._spawnChalkSmokeCloud(pos, radius, 7.0, false, true);
-    if (directTarget) {
-      const tPos = this.targets.getWorldCenter(directTarget);
-      this._registerTargetHit(directTarget, 25, tPos, '拍拍！標記！', '#ffffff', 7.5);
+    const isPlayer = ownerId === 'player-chalky';
+    this._spawnChalkSmokeCloud(pos, radius, 7.0, false, isPlayer, ownerId);
+    if (isPlayer) {
+      if (directTarget) {
+        const tPos = this.targets.getWorldCenter(directTarget);
+        this._registerTargetHit(directTarget, 25, tPos, '拍拍！標記！', '#ffffff', 7.5);
+      }
+      this._markTargetsInSmoke(pos, radius, 7.5, 0, '板擦標記！');
     }
-    this._markTargetsInSmoke(pos, radius, 7.5, 0, '板擦標記！');
   }
 
-  castChalkySkill1() {
-    // Throw spinning chalkboard eraser -> explodes into 3D chalk dust smoke & marks targets!
-    sound.playEraserClap();
-    this.viewmodels.triggerEraserClap();
-    this.aim.addRecoil(0.025, 0);
-
-    const start = this.viewmodels.getMuzzleWorldPos(this.camera, 'left');
-    const dir = this._getAimDir();
-
+  _spawnEraserProjectile(start, vel, team = 'player', ownerId = 'player-chalky') {
     const eraserGroup = new THREE.Group();
     const wood = new THREE.Mesh(
       new THREE.BoxGeometry(0.14, 0.07, 0.28),
@@ -683,41 +734,49 @@ export class WeaponSystem {
     eraserGroup.position.copy(start);
     this.scene.add(eraserGroup);
 
-    const vel = dir.multiplyScalar(17.5);
-    vel.y += 3.0;
-
     this.projectiles.push({
       kind: 'eraser',
-      owner: 'chalky',
+      team,
+      ownerId,
       mesh: eraserGroup,
       pos: start.clone(),
       vel,
       gravity: 11.5,
       damage: 25,
       bouncesLeft: 0,
-      life: 2.2,
+      life: 2.4,
       comic: '拍拍！標記！',
       color: '#ffffff',
+      shotLabel: '板擦',
     });
+  }
+
+  castChalkySkill1() {
+    // Throw spinning chalkboard eraser -> explodes into 3D chalk dust smoke & marks targets!
+    sound.playEraserClap();
+    this.viewmodels.triggerEraserClap();
+    this.aim.addRecoil(0.025, 0);
+
+    const start = this.viewmodels.getMuzzleWorldPos(this.camera, 'left');
+    const dir = this._getAimDir();
+    const vel = dir.multiplyScalar(17.5);
+    vel.y += 3.0;
+
+    this._spawnEraserProjectile(start, vel, 'player', 'player-chalky');
 
     const popPos = this.camera.position.clone().addScaledVector(this._getAimDir(), 2.2);
     this.cb.onComicPop('拍拍！吃我板擦！', popPos, '#ffffff', 1.1);
   }
 
-  castChalkySkill2() {
-    // Fixed Chalk Barrier right in front of player (~3 people wide: 3.0m x 2.2m)
+  _createChalkBarrier(originPos, yaw, ownerId = 'player-chalky', distAhead = 2.4) {
+    // Fixed Chalk Barrier right in front of caster (~3 people wide: 3.0m x 2.2m)
     // Nullifies opponent projectiles & blocks opponent passage; caster body & projectiles pass through!
-    sound.playChalkLine();
-    this.viewmodels.triggerFireRecoil(0.16);
-
-    const yaw = this.aim.yaw;
     const forward = new THREE.Vector3(-Math.sin(yaw), 0, -Math.cos(yaw)).normalize();
     const right = new THREE.Vector3(Math.cos(yaw), 0, -Math.sin(yaw)).normalize();
 
     const { bounds } = this.classroom;
-    const distAhead = 2.4;
-    const bx = THREE.MathUtils.clamp(this.camera.position.x + forward.x * distAhead, bounds.minX + 1.1, bounds.maxX - 1.1);
-    const bz = THREE.MathUtils.clamp(this.camera.position.z + forward.z * distAhead, bounds.minZ + 1.1, bounds.maxZ - 1.1);
+    const bx = THREE.MathUtils.clamp(originPos.x + forward.x * distAhead, bounds.minX + 1.1, bounds.maxX - 1.1);
+    const bz = THREE.MathUtils.clamp(originPos.z + forward.z * distAhead, bounds.minZ + 1.1, bounds.maxZ - 1.1);
 
     const width = 3.0; // ~3 people wide
     const height = 2.2;
@@ -768,7 +827,7 @@ export class WeaponSystem {
     this.scene.add(barrierGroup);
 
     this.chalkBarriers.push({
-      owner: 'chalky',
+      owner: ownerId,
       group: barrierGroup,
       wallMesh,
       center: new THREE.Vector3(bx, 0, bz),
@@ -785,10 +844,18 @@ export class WeaponSystem {
       maxLife: duration,
     });
 
-    // Prompt a nearby cardboard target to shoot so solo players immediately see the barrier nullify it!
+    return new THREE.Vector3(bx, 1.5, bz);
+  }
+
+  castChalkySkill2() {
+    sound.playChalkLine();
+    this.viewmodels.triggerFireRecoil(0.16);
+    const labelPos = this._createChalkBarrier(this.camera.position, this.aim.yaw, 'player-chalky', 2.4);
+
+    // Prompt a nearby classmate target to shoot so solo players immediately see the barrier nullify it!
     this.targets.triggerPromptShot(this.camera.position);
 
-    this.cb.onComicPop('粉筆結界！不准過線！', new THREE.Vector3(bx, 1.5, bz), '#ffe066', 1.2);
+    this.cb.onComicPop('粉筆結界！不准過線！', labelPos, '#ffe066', 1.2);
   }
 
   checkBarrierHitSegment(p0, p1, shotLabel = '投射物', shooterOwner = 'enemy') {
@@ -1079,6 +1146,233 @@ export class WeaponSystem {
     return (this.zoomiesTimer || 0) > 0;
   }
 
+  // ==================== CLASSMATE ENEMY SKILLS (EXACT PLAYER PIPELINE) ====================
+  _computeLobVelocity(origin, targetPos, speed, gravity, spread = 0.28, yawOffset = 0) {
+    const aim = targetPos.clone();
+    if (spread > 0) {
+      aim.x += (Math.random() - 0.5) * spread * 2;
+      aim.y += (Math.random() - 0.5) * spread;
+      aim.z += (Math.random() - 0.5) * spread * 2;
+    }
+    const dir = aim.sub(origin);
+    const dist = Math.max(0.5, dir.length());
+    dir.normalize();
+    if (yawOffset) {
+      dir.applyAxisAngle(new THREE.Vector3(0, 1, 0), yawOffset);
+    }
+    const travelTime = Math.min(1.4, dist / speed);
+    const vel = dir.multiplyScalar(speed);
+    vel.y += 0.5 * gravity * travelTime;
+    return vel;
+  }
+
+  _notifyEnemyHitPlayer(result, worldPos, label) {
+    if (this.cb.onEnemyHitPlayer) {
+      this.cb.onEnemyHitPlayer(result, worldPos, label);
+    }
+  }
+
+  _spawnEnemyReflectedShot(target, worldPos) {
+    sound.playCradleReflect();
+    const spawnPos = worldPos ? worldPos.clone() : this.targets.getWorldCenter(target);
+    const mesh = new THREE.Mesh(
+      new THREE.TorusGeometry(0.095, 0.025, 10, 18),
+      new THREE.MeshBasicMaterial({ color: 0xffd166 })
+    );
+    mesh.position.copy(spawnPos);
+    this.scene.add(mesh);
+
+    this._spawnRingWave(spawnPos, 0xff924c, 1.9, 0.34);
+    this._spawnImpactParticles(spawnPos, 0xffd166, 12, 3.6, 0.45);
+
+    const vel = this._computeLobVelocity(spawnPos, this.camera.position, 22, 3.2, 0.25);
+    this.projectiles.push({
+      kind: 'reflected',
+      team: 'enemy',
+      ownerId: target.id,
+      mesh,
+      pos: spawnPos.clone(),
+      vel,
+      gravity: 3.2,
+      damage: 0,
+      bouncesLeft: 1,
+      bounceCount: 0,
+      restitution: 0.88,
+      life: 3.2,
+      comic: '反彈彈！',
+      color: '#ffd166',
+      colorHex: 0xffd166,
+      shotLabel: '反彈橡皮筋',
+    });
+  }
+
+  fireEnemyKaiPrimary(origin, targetPos, ownerId, charge = 0.38) {
+    const c = THREE.MathUtils.clamp(charge, 0, 1);
+    sound.playRubberSnap(c);
+    const speed = 17 + c * 22;
+    const gravity = Math.max(1.8, 7.6 - c * 5.2);
+    const vel = this._computeLobVelocity(origin, targetPos, speed, gravity, 0.32);
+    this._spawnRubberBand({
+      start: origin,
+      vel,
+      charge: c,
+      team: 'enemy',
+      ownerId,
+      bouncesLeft: c >= 0.6 ? 3 : 2,
+      quietBounce: true,
+      life: 3.6,
+    });
+  }
+
+  fireEnemyKaiRulerBand(origin, targetPos, ownerId, idx) {
+    const offsets = [-0.11, -0.055, 0, 0.055, 0.11];
+    const yawOffset = offsets[idx % offsets.length];
+    sound.playRubberSnap(0.45);
+    const vel = this._computeLobVelocity(origin, targetPos, 23, 4.5, 0.18, yawOffset);
+    this._spawnRubberBand({
+      start: origin,
+      vel,
+      charge: 0.4,
+      team: 'enemy',
+      ownerId,
+      colorHex: RAINBOW_COLORS[idx % RAINBOW_COLORS.length],
+      radius: 0.058,
+      tube: 0.015,
+      scale: [1, 1, 1],
+      gravity: 4.5,
+      bouncesLeft: 1,
+      restitution: 0.82,
+      quietBounce: true,
+      life: 2.6,
+    });
+  }
+
+  fireEnemyChalkyPrimary(origin, targetPos, ownerId) {
+    sound.playChalkThrow();
+    const colorHex = CHALK_COLORS[Math.floor(Math.random() * CHALK_COLORS.length)];
+    const vel = this._computeLobVelocity(origin, targetPos, 19.5, 7.5, 0.34);
+    this._spawnChalkProjectile(origin, vel, colorHex, 'enemy', ownerId);
+  }
+
+  castEnemyChalkySkill1(origin, targetPos, ownerId, casterPos) {
+    // Same spinning chalkboard eraser -> explodes into real 7.0s 3D chalk smoke cloud (owned by this Chalky!)
+    sound.playEraserClap();
+    // Alternate between tossing near herself (to use her own smoke deny!) or toward the player
+    const aimPoint =
+      casterPos && Math.random() < 0.45
+        ? casterPos.clone().add(new THREE.Vector3((Math.random() - 0.5) * 1.4, 0.4, (Math.random() - 0.5) * 1.4))
+        : targetPos;
+    const vel = this._computeLobVelocity(origin, aimPoint, 14.5, 11.5, 0.45);
+    this._spawnEraserProjectile(origin, vel, 'enemy', ownerId);
+  }
+
+  castEnemyChalkySkill2(casterPos, yaw, ownerId) {
+    // Same real fixed 3.0m x 2.2m Chalk Barrier in front of this Chalky (5.0s)!
+    // Note: enemy model faces +Z when yaw=0, while _createChalkBarrier forward is (-sin(yaw), -cos(yaw)),
+    // so pass yaw + Math.PI to place the barrier right in front of the enemy Chalky facing the player.
+    sound.playChalkLine();
+    const labelPos = this._createChalkBarrier(casterPos, yaw + Math.PI, ownerId, 1.45);
+    this.cb.onComicPop('粉筆結界！不准過線！', labelPos, '#ffe066', 1.05);
+  }
+
+  fireEnemyBangPrimary(origin, targetPos, ownerId, isRapid = false) {
+    // Same zero-latency hitscan cyan laser beam as player Bang!
+    sound.playFingerBang(isRapid ? 3 : 0);
+
+    const aim = targetPos.clone();
+    const spread = isRapid ? 0.55 : 0.36;
+    aim.x += (Math.random() - 0.5) * spread * 2;
+    aim.y += (Math.random() - 0.5) * spread;
+    aim.z += (Math.random() - 0.5) * spread * 2;
+
+    const dir = aim.sub(origin).normalize();
+    const distToPlayer = origin.distanceTo(targetPos);
+
+    this.raycaster.set(origin, dir);
+    this.raycaster.far = 32;
+
+    const coverMeshes = this.classroom.coverMeshes || [];
+    const coverHits = coverMeshes.length > 0 ? this.raycaster.intersectObjects(coverMeshes, false) : [];
+    const barrierMeshes = this.chalkBarriers.filter((b) => b.owner !== ownerId).map((b) => b.wallMesh);
+    const barrierHits = barrierMeshes.length > 0 ? this.raycaster.intersectObjects(barrierMeshes, false) : [];
+
+    const firstCover = coverHits[0] || null;
+    const firstBarrier = barrierHits[0] || null;
+
+    // Check closest approach of ray to player eye position
+    const toPlayer = targetPos.clone().sub(origin);
+    const proj = toPlayer.dot(dir);
+    let hitPlayerDist = Infinity;
+    let closestPt = null;
+    if (proj > 0.2 && proj < distToPlayer + 1.2) {
+      closestPt = origin.clone().addScaledVector(dir, proj);
+      const perpDist = closestPt.distanceTo(targetPos);
+      const catchRadius = this.isDogCatchActive() || this.isKaiCradleActive() ? 1.25 : (this.isShieldActive() ? 1.05 : 0.58);
+      if (perpDist <= catchRadius) {
+        hitPlayerDist = proj;
+      }
+    }
+
+    let endPoint;
+    if (firstBarrier && firstBarrier.distance < hitPlayerDist && (!firstCover || firstBarrier.distance < firstCover.distance)) {
+      endPoint = firstBarrier.point.clone();
+      sound.playChalkHit();
+      this._spawnImpactParticles(endPoint, 0xffe066, 8, 2.6, 0.35);
+      if (!isRapid) {
+        this.cb.onComicPop('結界無效！擋下手指槍', endPoint, '#e5f6f2', 0.95);
+      }
+    } else if (firstCover && firstCover.distance < hitPlayerDist) {
+      endPoint = firstCover.point.clone();
+    } else if (hitPlayerDist < Infinity && closestPt) {
+      endPoint = closestPt;
+      if (this.isKaiCradleActive()) {
+        this._notifyEnemyHitPlayer('reflected', endPoint.clone(), '手指槍');
+      } else if (this.isDogCatchActive()) {
+        this._notifyEnemyHitPlayer('caught', endPoint.clone(), '手指槍');
+      } else if (this.isShieldActive()) {
+        this._notifyEnemyHitPlayer('blocked', endPoint.clone(), '手指槍');
+      } else {
+        this._notifyEnemyHitPlayer('bonk', endPoint.clone(), '手指槍');
+      }
+    } else {
+      endPoint = origin.clone().addScaledVector(dir, 26);
+    }
+
+    const beamCol = isRapid ? 0x7cd4ff : 0x5cc8ff;
+    this._spawnBeamLine(origin, endPoint, beamCol, isRapid ? 0.025 : 0.036, 0.18);
+    this._spawnImpactParticles(endPoint, beamCol, isRapid ? 5 : 8, 2.6, 0.38);
+  }
+
+  fireEnemyDogPrimary(origin, forwardDir, playerPos) {
+    // Same close-range melee lick + pink heart & gold sparkle particles as player School Dog!
+    sound.playDogLick();
+    const lickCenter = origin.clone().addScaledVector(forwardDir, 0.65);
+    this._spawnImpactParticles(lickCenter, 0xf28496, 8, 2.0, 0.34);
+    this._spawnImpactParticles(lickCenter, 0xffe066, 5, 1.8, 0.32);
+
+    const horizDist = Math.hypot(playerPos.x - origin.x, playerPos.z - origin.z);
+    if (horizDist < 2.25) {
+      this._notifyEnemyHitPlayer('bonk', lickCenter, '小黃口水舔');
+    } else {
+      this.cb.onComicPop('舔！', lickCenter.clone().add(new THREE.Vector3(0, 0.45, 0)), '#ff9aa2', 0.88);
+    }
+  }
+
+  triggerEnemyDogPounceLand(landPos, playerPos) {
+    // Same orange + pink shockwave rings & sparkle burst as player School Dog Pounce!
+    sound.playDogPounceLand();
+    this._spawnRingWave(landPos, 0xea9a2b, 2.4, 0.44);
+    this._spawnRingWave(landPos, 0xf28496, 1.75, 0.35);
+    this._spawnImpactParticles(landPos.clone().add(new THREE.Vector3(0, 0.25, 0)), 0xffd166, 12, 3.6, 0.5);
+
+    const horizDist = Math.hypot(playerPos.x - landPos.x, playerPos.z - landPos.z);
+    if (horizDist < 2.25) {
+      this._notifyEnemyHitPlayer('bonk', landPos.clone().add(new THREE.Vector3(0, 0.8, 0)), '小黃飛身撲擊');
+    } else {
+      this.cb.onComicPop('撲！汪汪！', landPos.clone().add(new THREE.Vector3(0, 0.9, 0)), '#ffd166', 1.0);
+    }
+  }
+
   // ==================== UPDATE SIMULATION ====================
   _explodeMegaBall(pos) {
     sound.playRubberBounce();
@@ -1185,6 +1479,7 @@ export class WeaponSystem {
 
       // Check Chalky's fixed Chalk Barriers first: nullify non-caster projectiles passing through!
       let consumed = false;
+      const shooterOwner = p.ownerId || p.owner || 'other';
       if (this.chalkBarriers.length > 0) {
         const labelMap = {
           rubber: '橡皮筋',
@@ -1196,23 +1491,46 @@ export class WeaponSystem {
         const barrierHitPt = this.checkBarrierHitSegment(
           prevPos,
           p.pos,
-          labelMap[p.kind] || '投射物',
-          p.owner || 'other'
+          p.shotLabel || labelMap[p.kind] || '投射物',
+          shooterOwner
         );
         if (barrierHitPt) {
           consumed = true;
         }
       }
 
-      // Check target collisions
-      if (!consumed) {
+      // Check player collisions for enemy projectiles, or target collisions for player projectiles
+      if (!consumed && p.team === 'enemy' && !p.bouncedByPlayer) {
+        const distToPlayer = p.pos.distanceTo(this.camera.position);
+        const shotLabel = p.shotLabel || '投射物';
+        if (this.isKaiCradleActive() && distToPlayer < 2.65) {
+          this._notifyEnemyHitPlayer('reflected', p.pos.clone(), shotLabel);
+          consumed = true;
+        } else if (this.isDogCatchActive() && distToPlayer < 2.75) {
+          this._notifyEnemyHitPlayer('caught', p.pos.clone(), shotLabel);
+          consumed = true;
+        } else if (this.isShieldActive() && distToPlayer < 1.35) {
+          p.bouncedByPlayer = true;
+          p.vel.multiplyScalar(-1.6);
+          p.vel.y = Math.abs(p.vel.y) + 2.5;
+          this._notifyEnemyHitPlayer('blocked', p.pos.clone(), shotLabel);
+        } else if (distToPlayer < 0.72) {
+          if (p.kind === 'eraser') {
+            this._detonateEraser(p.pos, null, shooterOwner);
+          } else {
+            this._spawnImpactParticles(p.pos, p.colorHex ?? 0xffb703, 8, 2.8, 0.38);
+          }
+          this._notifyEnemyHitPlayer('bonk', p.pos.clone(), shotLabel);
+          consumed = true;
+        }
+      } else if (!consumed && p.team !== 'enemy') {
         for (const t of this.targets.targets) {
           if (t.downTimer > 0) continue;
           const tPos = this.targets.getWorldCenter(t);
           const radius = t.hitRadius + (p.kind === 'megaball' ? 0.35 : 0.12);
           if (p.pos.distanceTo(tPos) < radius) {
             if (p.kind === 'eraser') {
-              this._detonateEraser(p.pos, t);
+              this._detonateEraser(p.pos, t, shooterOwner);
               consumed = true;
             } else if (p.kind === 'megaball') {
               this._explodeMegaBall(p.pos);
@@ -1312,7 +1630,7 @@ export class WeaponSystem {
           p.mesh.position.copy(p.pos);
 
           if (p.kind === 'eraser') {
-            this._detonateEraser(p.pos, null);
+            this._detonateEraser(p.pos, null, shooterOwner);
             consumed = true;
           } else if (p.kind === 'megaball') {
             this._explodeMegaBall(p.pos);
@@ -1330,7 +1648,9 @@ export class WeaponSystem {
             if (p.kind === 'chalk') {
               sound.playChalkHit();
               this._spawnImpactParticles(hitPoint, p.colorHex, 8, 2.2, 0.45);
-              this.cb.onComicPop('叩！', hitPoint, '#ffffff', 0.8);
+              if (p.team !== 'enemy') {
+                this.cb.onComicPop('叩！', hitPoint, '#ffffff', 0.8);
+              }
             } else {
               this._spawnImpactParticles(hitPoint, 0xf4a226, 5, 2.0, 0.35);
             }
@@ -1341,7 +1661,7 @@ export class WeaponSystem {
 
       if (consumed || p.life <= 0) {
         if (p.kind === 'eraser' && !consumed) {
-          this._detonateEraser(p.pos, null);
+          this._detonateEraser(p.pos, null, shooterOwner);
         }
         this.scene.remove(p.mesh);
         this.projectiles.splice(i, 1);

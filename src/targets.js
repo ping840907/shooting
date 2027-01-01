@@ -3,39 +3,37 @@ import { buildCharacterModel, poseCharacter, setCharacterFlash, setCharacterTagg
 
 const THROW_DURATION = 0.6;
 
-// 標靶角色會隨機使用「自己角色」的普攻與技能（不含絕招），頻率偏低。
-// 防禦類技能（翻花繩／粉筆結界／空氣盾／接招）期間，玩家打到他會被擋下。
+// 標靶角色會隨機使用與玩家完全相同的普攻與技能（不含絕招），頻率偏低。
+// 防禦類技能（翻花繩 3.2s／空氣盾 4.5s／張嘴接住 3.5s）期間，玩家攻擊會觸發對應反彈／彈開／接住；
+// 小粉的粉筆結界則直接透過 WeaponSystem 生成真實的 3m×2.2m 固定結界（5 秒）。
 const ENEMY_MOVESETS = {
   kai: [
     { id: 'primary', w: 5, dur: 0.6 },
-    { id: 'fan', w: 2, dur: 0.8, cd: 14 }, // 木尺五連發
-    { id: 'cradle', w: 2, dur: 2.6, cd: 16 }, // 翻花繩反彈
+    { id: 'fan', w: 2, dur: 0.85, cd: 14 }, // 木尺五連發（5 發彩虹橡皮筋、各彈射 1 次）
+    { id: 'cradle', w: 2, dur: 3.2, cd: 16 }, // 翻花繩反彈（3.2 秒，實際反彈投射物）
   ],
   chalky: [
     { id: 'primary', w: 5, dur: 0.6 },
-    { id: 'eraser', w: 2, dur: 0.75, cd: 14 }, // 拍板擦煙幕
-    { id: 'barrier', w: 2, dur: 2.6, cd: 16 }, // 粉筆結界
+    { id: 'eraser', w: 2, dur: 0.75, cd: 15 }, // 拍板擦煙幕（真實 7 秒 3D 濃霧，帶自身不認帳）
+    { id: 'barrier', w: 2, dur: 0.65, cd: 17 }, // 粉筆結界（真實 3m×2.2m 固定屏障 5 秒）
   ],
   bang: [
-    { id: 'primary', w: 5, dur: 0.6 },
-    { id: 'rapid', w: 2, dur: 1.35, cd: 14 }, // 雙指噠噠噠
-    { id: 'shield', w: 2, dur: 2.6, cd: 16 }, // 我有防護罩
+    { id: 'primary', w: 5, dur: 0.55 },
+    { id: 'rapid', w: 2, dur: 3.2, cd: 16 }, // 雙指噠噠噠（3.2 秒雙手連發零延遲雷射）
+    { id: 'shield', w: 2, dur: 4.5, cd: 17 }, // 我有防護罩（4.5 秒）
   ],
   dog: [
-    { id: 'primary', w: 4, dur: 0.6 },
-    { id: 'pounce', w: 2, dur: 1.2, cd: 14, minDist: 3, maxDist: 11 }, // 飛身撲擊
-    { id: 'catch', w: 2, dur: 2.6, cd: 16 }, // 接招狂舔
+    { id: 'primary', w: 4, dur: 0.55, maxDist: 3.2 }, // 近戰口水舔（與玩家相同近距範圍）
+    { id: 'pounce', w: 3, dur: 1.2, cd: 12, minDist: 2.2, maxDist: 14 }, // 飛身撲擊（含真實落地衝擊波）
+    { id: 'catch', w: 2, dur: 3.5, cd: 16 }, // 張嘴接住（3.5 秒，含真實接招爆發特效）
   ],
 };
-const GUARD_IDS = { cradle: 'cradle', barrier: 'barrier', shield: 'shield', catch: 'catch' };
+const GUARD_IDS = { cradle: 'cradle', shield: 'shield', catch: 'catch' };
 const GUARD_TEXT = {
-  cradle: '翻花繩彈開！',
-  barrier: '粉筆結界擋下！',
-  shield: '空氣盾擋下！',
-  catch: '被一口接住了！',
+  cradle: '翻花繩反彈！',
+  shield: '我有防護罩！',
+  catch: '一口接住！無效！',
 };
-const PRIMARY_SHOT = { kai: 'band', chalky: 'chalk', bang: 'finger', dog: 'heart' };
-const PUFF_GEO = new THREE.SphereGeometry(0.3, 8, 6);
 
 function createGuardVisual(kind, model) {
   const g = new THREE.Group();
@@ -50,28 +48,17 @@ function createGuardVisual(kind, model) {
     g.add(a, b, c);
     g.position.set(0, model.centerY + 0.05, 0.6);
     g.userData.spin = true;
-  } else if (kind === 'chalky') {
-    const wall = new THREE.Mesh(
-      new THREE.BoxGeometry(1.9, 1.3, 0.04),
-      new THREE.MeshBasicMaterial({ color: 0xfff6c9, transparent: true, opacity: 0.3, depthWrite: false })
-    );
-    const frame = new THREE.LineSegments(
-      new THREE.EdgesGeometry(wall.geometry),
-      new THREE.LineBasicMaterial({ color: 0xffffff })
-    );
-    g.add(wall, frame);
-    g.position.set(0, 0.7, 1.0);
   } else if (kind === 'bang') {
     const bubble = new THREE.Mesh(
       new THREE.SphereGeometry(0.95, 16, 12),
-      new THREE.MeshBasicMaterial({ color: 0x7cd4ff, transparent: true, opacity: 0.22, depthWrite: false })
+      new THREE.MeshBasicMaterial({ color: 0x7cd4ff, transparent: true, opacity: 0.24, depthWrite: false })
     );
     g.add(bubble);
     g.position.set(0, model.centerY, 0);
-  } else {
+  } else if (kind === 'dog') {
     const ring = new THREE.Mesh(
       new THREE.SphereGeometry(0.6, 14, 10),
-      new THREE.MeshBasicMaterial({ color: 0xff9aa2, transparent: true, opacity: 0.24, depthWrite: false })
+      new THREE.MeshBasicMaterial({ color: 0xffd166, transparent: true, opacity: 0.26, depthWrite: false })
     );
     g.add(ring);
     g.position.set(0, 0.55, 0.45);
@@ -167,13 +154,16 @@ export class TargetManager {
   constructor(scene, onPaperWadHitPlayer) {
     this.scene = scene;
     this.onPaperWadHitPlayer = onPaperWadHitPlayer;
+    this.weaponSystem = null;
     this.targets = [];
-    this.paperWads = [];
-    this.puffs = [];
     this.onGuardBlock = null;
 
     this._spawnClassmates();
     this._spawnPaperAirplanes();
+  }
+
+  setWeaponSystem(weaponSystem) {
+    this.weaponSystem = weaponSystem;
   }
 
   _spawnClassmates() {
@@ -392,7 +382,7 @@ export class TargetManager {
         target.lastGuardMsgAt = now;
         this.onGuardBlock(target, this.getWorldCenter(target), GUARD_TEXT[target.guardKind]);
       }
-      return { hit: false, taggedOut: false, guarded: true };
+      return { hit: false, taggedOut: false, guarded: true, guardKind: target.guardKind };
     }
 
     const bonus = target.markTimer > 0 ? 1.25 : 1;
@@ -437,152 +427,85 @@ export class TargetManager {
     };
   }
 
-  _spawnPaperWad(origin, playerPos, opts = {}) {
-    let kind = opts.kind;
-    if (!kind) {
-      const roll = Math.random();
-      kind = roll < 0.36 ? 'band' : roll < 0.7 ? 'chalk' : 'wad';
-    }
-    let mesh;
-    let label;
-    let speed;
-    let grav = 4.2;
-    let puff = false;
-
-    if (kind === 'band') {
-      mesh = new THREE.Mesh(
-        new THREE.TorusGeometry(0.09, 0.022, 8, 16),
-        new THREE.MeshToonMaterial({ color: 0xf48c06 })
-      );
-      label = '橡皮筋';
-      speed = 9;
-    } else if (kind === 'chalk') {
-      mesh = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.032, 0.032, 0.24, 10),
-        new THREE.MeshToonMaterial({ color: [0xff9aa2, 0xffe066, 0xffffff][Math.floor(Math.random() * 3)] })
-      );
-      label = '粉筆';
-      speed = 8;
-    } else if (kind === 'eraser') {
-      mesh = new THREE.Mesh(
-        new THREE.BoxGeometry(0.17, 0.05, 0.09),
-        [0xd9b382, 0xd9b382, 0x2b2d42, 0xfffef5, 0xd9b382, 0xd9b382].map((c) => new THREE.MeshToonMaterial({ color: c }))
-      );
-      label = '板擦';
-      speed = 6.8;
-      puff = true;
-    } else if (kind === 'finger') {
-      mesh = new THREE.Mesh(new THREE.SphereGeometry(0.06, 8, 8), new THREE.MeshBasicMaterial({ color: 0x7cd4ff }));
-      label = '手指子彈';
-      speed = 15;
-      grav = 0.8;
-    } else if (kind === 'heart') {
-      mesh = new THREE.Mesh(new THREE.SphereGeometry(0.1, 10, 8), new THREE.MeshToonMaterial({ color: 0xff6b9d }));
-      label = '愛心舔舔';
-      speed = 7.5;
-    } else {
-      mesh = new THREE.Mesh(
-        new THREE.DodecahedronGeometry(0.12, 0),
-        new THREE.MeshToonMaterial({ color: 0xfffef5 })
-      );
-      label = '紙團';
-      speed = 6.6;
-    }
-
-    mesh.position.copy(origin);
-    this.scene.add(mesh);
-
-    const aim = playerPos.clone();
-    const spread = opts.spread || 0;
-    if (spread > 0) {
-      aim.x += (Math.random() - 0.5) * spread * 2;
-      aim.y += (Math.random() - 0.5) * spread;
-      aim.z += (Math.random() - 0.5) * spread * 2;
-    }
-    const dir = aim.sub(origin);
-    const dist = dir.length();
-    dir.normalize();
-    if (opts.yaw) dir.applyAxisAngle(new THREE.Vector3(0, 1, 0), opts.yaw);
-    const travelTime = dist / speed;
-    const vel = dir.multiplyScalar(speed);
-    vel.y += 0.5 * grav * travelTime; // soft lob arc aimed at player
-
-    this.paperWads.push({
-      mesh,
-      vel,
-      label,
-      grav,
-      puff,
-      life: 4.8,
-      bounced: false,
-    });
-  }
-
-  _spawnPuff(pos) {
-    for (let i = 0; i < 6; i++) {
-      const mesh = new THREE.Mesh(
-        PUFF_GEO,
-        new THREE.MeshBasicMaterial({ color: 0xfffaf0, transparent: true, opacity: 0.7, depthWrite: false })
-      );
-      mesh.position.set(pos.x + (Math.random() - 0.5) * 0.5, Math.max(0.25, pos.y) + Math.random() * 0.3, pos.z + (Math.random() - 0.5) * 0.5);
-      this.scene.add(mesh);
-      this.puffs.push({
-        mesh,
-        vel: new THREE.Vector3((Math.random() - 0.5) * 0.8, 0.3 + Math.random() * 0.4, (Math.random() - 0.5) * 0.8),
-        life: 1.0,
-      });
-    }
-  }
-
-  _fireAction(t, id, playerPos) {
+  _fireAction(t, id, playerPos, shotIndex = 0) {
+    const ws = this.weaponSystem;
+    if (!ws) return;
     const origin = this._handWorldPos(t);
     if (id === 'primary') {
-      this._spawnPaperWad(origin, playerPos, { kind: PRIMARY_SHOT[t.charKind] });
+      if (t.charKind === 'kai') {
+        ws.fireEnemyKaiPrimary(origin, playerPos, t.id, 0.25 + Math.random() * 0.55);
+      } else if (t.charKind === 'chalky') {
+        ws.fireEnemyChalkyPrimary(origin, playerPos, t.id);
+      } else if (t.charKind === 'bang') {
+        ws.fireEnemyBangPrimary(origin, playerPos, t.id, false);
+      } else if (t.charKind === 'dog') {
+        const fwd = new THREE.Vector3(Math.sin(t.pivot.rotation.y), 0, Math.cos(t.pivot.rotation.y)).normalize();
+        ws.fireEnemyDogPrimary(origin, fwd, playerPos);
+      }
     } else if (id === 'fan') {
-      [-0.36, -0.18, 0, 0.18, 0.36].forEach((yaw) => this._spawnPaperWad(origin, playerPos, { kind: 'band', yaw }));
+      ws.fireEnemyKaiRulerBand(origin, playerPos, t.id, shotIndex);
     } else if (id === 'eraser') {
-      this._spawnPaperWad(origin, playerPos, { kind: 'eraser' });
+      ws.castEnemyChalkySkill1(origin, playerPos, t.id, t.pivot.position);
+    } else if (id === 'barrier') {
+      ws.castEnemyChalkySkill2(t.pivot.position, t.pivot.rotation.y, t.id);
     } else if (id === 'rapid') {
-      this._spawnPaperWad(origin, playerPos, { kind: 'finger', spread: 0.6 });
+      // Alternate left/right hands during Bang's 3.2s dual finger-gun rapid fire
+      const handObj = shotIndex % 2 === 1 && t.model.rig.armL?.userData?.hand
+        ? t.model.rig.armL.userData.hand
+        : t.model.rig.hand;
+      const muzzle = new THREE.Vector3();
+      handObj.getWorldPosition(muzzle);
+      ws.fireEnemyBangPrimary(muzzle, playerPos, t.id, true);
     }
   }
 
   /** 推進一個進行中的角色動作；回傳是否正在「撲擊衝刺」。 */
   _runAction(t, a, dt, playerPos) {
     let dashing = false;
-    if (a.id === 'primary' || a.id === 'fan' || a.id === 'eraser') {
-      if (!a.fired && a.t >= a.dur * 0.7) {
+    if (a.id === 'primary' || a.id === 'eraser' || a.id === 'barrier') {
+      if (!a.fired && a.t >= a.dur * 0.65) {
         a.fired = true;
         this._fireAction(t, a.id, playerPos);
       }
-    } else if (a.id === 'rapid') {
-      const due = a.t < 0.25 ? 0 : Math.min(4, Math.floor((a.t - 0.25) / 0.27) + 1);
+    } else if (a.id === 'fan') {
+      // Exact same 5-band staggered 75ms wooden ruler burst as player Kai!
+      const due = a.t < 0.3 ? 0 : Math.min(5, Math.floor((a.t - 0.3) / 0.075) + 1);
       while (a.shots < due) {
+        this._fireAction(t, 'fan', playerPos, a.shots);
         a.shots++;
-        this._fireAction(t, 'rapid', playerPos);
+      }
+    } else if (a.id === 'rapid') {
+      // Exact 3.2s dual finger-gun rapid fire (fair readable cadence ~4.5 shots/sec for enemy)
+      const due = a.t < 0.2 ? 0 : Math.min(13, Math.floor((a.t - 0.2) / 0.22) + 1);
+      while (a.shots < due) {
+        this._fireAction(t, 'rapid', playerPos, a.shots);
+        a.shots++;
       }
     } else if (a.id === 'pounce') {
       const dx = playerPos.x - t.pivot.position.x;
       const dz = playerPos.z - t.pivot.position.z;
       const dist = Math.hypot(dx, dz) || 1;
-      if (a.t >= 0.25 && a.t < 0.6) {
+      if (a.t >= 0.22 && a.t < 0.68) {
         dashing = true;
-        if (dist > 1.8) {
-          t.offX += (dx / dist) * 9 * dt;
-          t.offZ += (dz / dist) * 9 * dt;
+        if (dist > 1.7) {
+          t.offX += (dx / dist) * 10 * dt;
+          t.offZ += (dz / dist) * 10 * dt;
           const len = Math.hypot(t.offX, t.offZ);
-          if (len > 4.5) {
-            t.offX *= 4.5 / len;
-            t.offZ *= 4.5 / len;
+          if (len > 4.8) {
+            t.offX *= 4.8 / len;
+            t.offZ *= 4.8 / len;
           }
         }
-        t.jumpY = Math.sin(((a.t - 0.25) / 0.35) * Math.PI) * 0.4;
-        if (!a.hit && dist <= 2.1) {
-          a.hit = true;
-          if (this.onPaperWadHitPlayer) this.onPaperWadHitPlayer('bonk', this._handWorldPos(t), '撲擊');
-        }
+        t.jumpY = Math.sin(((a.t - 0.22) / 0.46) * Math.PI) * 0.55;
       } else {
         t.jumpY = 0;
+        if (!a.hit && a.t >= 0.68) {
+          a.hit = true;
+          if (this.weaponSystem) {
+            const landPos = new THREE.Vector3(t.pivot.position.x, t.baseY + 0.08, t.pivot.position.z);
+            this.weaponSystem.triggerEnemyDogPounceLand(landPos, playerPos);
+          }
+        }
       }
     }
     return dashing;
@@ -606,6 +529,7 @@ export class TargetManager {
         (o.minDist == null || dist >= o.minDist) &&
         (o.maxDist == null || dist <= o.maxDist)
     );
+    if (options.length === 0) return;
     let total = options.reduce((n, o) => n + o.w, 0);
     let roll = Math.random() * total;
     let pick = options[0];
@@ -621,14 +545,14 @@ export class TargetManager {
   }
 
   /**
-   * Prompts the nearest upright classmate character to fire a playful mock shot
-   * so players testing Catch/Shield/Barrier in solo prototype immediately get a shot to intercept!
+   * Prompts the nearest upright ranged classmate character to fire their real primary attack
+   * so players testing Catch/Shield/Barrier/Cradle in solo prototype immediately get a shot to intercept!
    */
   triggerPromptShot(playerPos) {
     let best = null;
     let bestDist = Infinity;
     for (const t of this.targets) {
-      if (t.kind !== 'character' || t.downTimer > 0 || t.action) continue;
+      if (t.kind !== 'character' || t.charKind === 'dog' || t.downTimer > 0 || t.action) continue;
       const pos = this.getWorldCenter(t);
       const d = pos.distanceTo(playerPos);
       if (d > 2.2 && d < bestDist) {
@@ -775,7 +699,7 @@ export class TargetManager {
           phase: t.phase,
           walk: t.walkAmt,
           throwP,
-          guard: t.guardKind,
+          guard: act && act.id === 'barrier' ? 'barrier' : t.guardKind,
           pounce: dashing,
           flinch: Math.min(1, Math.max(0, t.flashTimer) / 0.16),
           down: isDown,
@@ -804,84 +728,6 @@ export class TargetManager {
           t.pivot.position.set(x, y, z);
           t.pivot.lookAt(nextX, nextY, nextZ);
         }
-      }
-    }
-
-    // Chalk-dust puffs left by enemy eraser throws
-    for (let i = this.puffs.length - 1; i >= 0; i--) {
-      const p = this.puffs[i];
-      p.life -= dt;
-      p.mesh.position.addScaledVector(p.vel, dt);
-      p.mesh.scale.setScalar(1 + (1 - p.life) * 1.6);
-      p.mesh.material.opacity = Math.max(0, p.life) * 0.7;
-      if (p.life <= 0) {
-        this.scene.remove(p.mesh);
-        p.mesh.material.dispose();
-        this.puffs.splice(i, 1);
-      }
-    }
-
-    // Update incoming mock shots (rubber bands, chalk, paper wads)
-    for (let i = this.paperWads.length - 1; i >= 0; i--) {
-      const wad = this.paperWads[i];
-      wad.life -= dt;
-      wad.vel.y -= (wad.grav ?? 4.2) * dt;
-      const prevWadPos = wad.mesh.position.clone();
-      wad.mesh.position.addScaledVector(wad.vel, dt);
-      wad.mesh.rotation.x += dt * 8;
-      wad.mesh.rotation.y += dt * 6;
-
-      // Nullify incoming shots hitting Chalky's Chalk Barrier
-      if (checkBarrierHit) {
-        const hitPt = checkBarrierHit(prevWadPos, wad.mesh.position, wad.label);
-        if (hitPt) {
-          wad.life = 0;
-        }
-      }
-
-      // Block incoming shots behind tall classroom cover
-      if (wad.life > 0) {
-        for (const col of colliders) {
-          if (col.isTall && col.box.containsPoint(wad.mesh.position)) {
-            wad.life = 0;
-            break;
-          }
-        }
-      }
-
-      const distToPlayer = wad.mesh.position.distanceTo(playerPos);
-      if (wad.life > 0 && !wad.bounced) {
-        if (cradleActive && distToPlayer < 2.65) {
-          // Kai Cat's Cradle Reflect: intercept & sling back as a live reflected shot!
-          if (this.onPaperWadHitPlayer) {
-            this.onPaperWadHitPlayer('reflected', wad.mesh.position.clone(), wad.label);
-          }
-          wad.life = 0;
-        } else if (catchActive && distToPlayer < 2.75) {
-          // School Dog Mouth Catch: cleanly catch & nullify shot so it has zero effect!
-          if (this.onPaperWadHitPlayer) {
-            this.onPaperWadHitPlayer('caught', wad.mesh.position.clone(), wad.label);
-          }
-          wad.life = 0;
-        } else if (shieldActive && distToPlayer < 1.35) {
-          wad.bounced = true;
-          wad.vel.multiplyScalar(-1.6);
-          wad.vel.y = Math.abs(wad.vel.y) + 2.5;
-          if (this.onPaperWadHitPlayer) {
-            this.onPaperWadHitPlayer('blocked', wad.mesh.position.clone(), wad.label);
-          }
-        } else if (distToPlayer < 0.72) {
-          if (this.onPaperWadHitPlayer) {
-            this.onPaperWadHitPlayer('bonk', wad.mesh.position.clone(), wad.label);
-          }
-          wad.life = 0;
-        }
-      }
-
-      if (wad.life <= 0 || wad.mesh.position.y < 0.05) {
-        if (wad.puff) this._spawnPuff(wad.mesh.position);
-        this.scene.remove(wad.mesh);
-        this.paperWads.splice(i, 1);
       }
     }
   }
