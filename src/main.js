@@ -201,6 +201,26 @@ const targetManager = new TargetManager(scene, (result, worldPos, shotLabel = '�
   }
 });
 
+if (import.meta.env.DEV) {
+  window.__targets = targetManager;
+  // ?demo=enemy：每 3.2 秒讓所有標靶角色輪流施放招式（僅開發環境，方便視覺檢查）
+  if (new URLSearchParams(location.search).get('demo') === 'enemy') {
+    const order = { kai: ['primary', 'fan', 'cradle'], chalky: ['primary', 'eraser', 'barrier'], bang: ['primary', 'rapid', 'shield'], dog: ['primary', 'pounce', 'catch'] };
+    let n = 0;
+    setInterval(() => {
+      targetManager.targets.forEach((t, i) => {
+        if (t.kind === 'character') targetManager.debugForceAction(i, order[t.charKind][n % 3]);
+      });
+      n++;
+    }, 3200);
+  }
+}
+
+targetManager.onGuardBlock = (target, worldPos, text) => {
+  sound.playShieldBounce();
+  spawnComicPop(text, worldPos, '#dbeafe', 1.05);
+};
+
 weapons = new WeaponSystem(
   scene,
   camera,
@@ -522,9 +542,9 @@ function updateCooldownUI() {
 
   // Visual lock feedback for mutually exclusive primary & skills
   btnFire.classList.toggle('is-locked', isPrimaryLocked());
-  btnSkill1.classList.toggle('is-locked', isSkillLockedByPrimary(char, 'skill1'));
-  btnSkill2.classList.toggle('is-locked', isSkillLockedByPrimary(char, 'skill2'));
-  btnSkillUlt.classList.toggle('is-locked', isSkillLockedByPrimary(char, 'ult'));
+  btnSkill1.classList.remove('is-locked');
+  btnSkill2.classList.remove('is-locked');
+  btnSkillUlt.classList.remove('is-locked');
 }
 
 // ==================== COMBAT ACTIONS ====================
@@ -542,14 +562,20 @@ function isPrimaryLocked() {
   return false;
 }
 
-function isSkillLockedByPrimary(char, slot) {
-  if (char === 'kai') {
-    return state.isCharging || state.primaryHeldSources.size > 0 || state.kaiQueuedRatio !== null;
+/**
+ * 按下技能時立刻中斷目前的普攻（蓄力／按住連射），而不是鎖住技能。
+ * 技能施放期間普攻仍會被技能鎖住，需放開後重新按下才會再攻擊。
+ */
+function interruptPrimary() {
+  state.kaiQueuedRatio = null;
+  state.kaiOverstretched = false;
+  state.primaryHeldSources.clear();
+  if (state.isCharging) {
+    state.isCharging = false;
+    state.chargeTime = 0;
+    btnFire.classList.remove('is-charging');
+    viewmodels.setCharge(0);
   }
-  if (char === 'bang' && slot === 'skill1') {
-    return state.primaryHeldSources.size > 0;
-  }
-  return false;
 }
 
 function beginKaiCharge() {
@@ -622,13 +648,8 @@ function castSkill(slot) {
   const char = state.activeChar;
   const cds = state.cooldowns[char];
 
-  // Mutual exclusion: Kai cannot use skills while charging/firing primary; Bang cannot start Rapid Fire while holding primary
-  if (isSkillLockedByPrimary(char, slot)) {
-    showLockHint(char === 'kai' ? '普攻蓄力中無法放招！' : '普攻中無法開連發！');
-    return;
-  }
-
   if (char === 'dog' && slot === 'skill1') {
+    interruptPrimary();
     executeDogPounce();
     return;
   }
@@ -636,8 +657,10 @@ function castSkill(slot) {
   if (cds[slot] > 0) return;
   cds[slot] = CHARACTERS[char].skills[slot].cooldown;
 
+  // 技能成功施放 → 立刻停用當前普攻（蓄力／按住連發）
+  interruptPrimary();
+
   if (char === 'kai') {
-    state.kaiQueuedRatio = null;
     if (slot === 'skill1') weapons.castKaiSkill1();
     if (slot === 'skill2') weapons.castKaiSkill2();
     if (slot === 'ult') weapons.castKaiUlt();

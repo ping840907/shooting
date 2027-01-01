@@ -447,7 +447,7 @@ const ease = (t) => t * t * (3 - 2 * t);
  * state: { dt, time, phase, walk(0..1), throwP(-1 或 0..1), flinch(0..1), down(bool) }
  */
 export function poseCharacter(model, state) {
-  const { dt, time, phase = 0, walk = 0, throwP = -1, flinch = 0, down = false } = state;
+  const { dt, time, phase = 0, walk = 0, throwP = -1, flinch = 0, down = false, guard = null, pounce = false } = state;
   const k = 1 - Math.exp(-dt * 14);
   const r = model.rig;
   const cyc = time * 9 + phase;
@@ -455,7 +455,8 @@ export function poseCharacter(model, state) {
 
   if (model.kind === 'dog') {
     const sw4 = Math.sin(time * 11 + phase) * 0.7 * walk;
-    const legTargets = down ? [-1.1, 0.9, -0.8, 1.2] : [sw4, -sw4, -sw4, sw4];
+    const legTargets = down ? [-1.1, 0.9, -0.8, 1.2] : pounce ? [-1.25, -1.25, 1.0, 1.0] : [sw4, -sw4, -sw4, sw4];
+    approach(r.body.rotation, 'x', pounce ? -0.35 : 0, k);
     r.legs.forEach((l, i) => approach(l.rotation, 'x', legTargets[i], k));
     const bob = down ? 0 : Math.abs(Math.sin(time * 11 + phase)) * 0.03 * walk + Math.sin(time * 2.4 + phase) * 0.006;
     r.body.position.y = 0.42 + bob;
@@ -468,13 +469,15 @@ export function poseCharacter(model, state) {
       approach(e.rotation, 'z', e.userData.base + flap * (i === 0 ? -1 : 1), k);
     });
     // 喘氣的舌頭
-    r.tongue.scale.set(1, 1, down ? 1.4 : 1 + Math.max(0, Math.sin(time * 9 + phase)) * 0.35);
+    r.tongue.scale.set(1, 1, down ? 1.4 : guard === 'catch' ? 1.9 : 1 + Math.max(0, Math.sin(time * 9 + phase)) * 0.35);
     // 吐紙團：抬頭一甩
     let headX = Math.sin(time * 1.5 + phase) * 0.05;
     if (throwP >= 0) {
       headX = throwP < 0.45 ? -0.7 * ease(throwP / 0.45) : -0.7 + 1.1 * ease((throwP - 0.45) / 0.55);
     }
     headX += -flinch * 0.5;
+    if (guard === 'catch') headX = -0.55 + Math.sin(time * 6) * 0.08;
+    if (pounce) headX = -0.3;
     approach(r.head.rotation, 'x', down ? 0.3 : headX, k);
     approach(r.head.rotation, 'y', down ? 0 : Math.sin(time * 0.9 + phase) * 0.18 * (1 - walk), k);
     return;
@@ -511,9 +514,16 @@ export function poseCharacter(model, state) {
   approach(r.torso.rotation, 'x', -0.25 * flinch, k);
   const sway = Math.sin(time * 1.6 + phase) * 0.04;
 
+  // 防禦類技能的雙臂姿勢（翻花繩／粉筆結界／空氣盾）
+  const guardPose = {
+    cradle: { x: -1.25, z: 0.75 },
+    barrier: { x: -1.55, z: 0.12 },
+    shield: { x: -2.7, z: 0.3 },
+  }[guard];
+
   // 左手
-  approach(r.armL.rotation, 'x', armBaseL.x - sw * 0.8 + sway, k);
-  approach(r.armL.rotation, 'z', armBaseL.z + flinch * 0.5, k);
+  approach(r.armL.rotation, 'x', guardPose ? guardPose.x : armBaseL.x - sw * 0.8 + sway, k);
+  approach(r.armL.rotation, 'z', guardPose ? guardPose.z : armBaseL.z + flinch * 0.5, k);
 
   // 右手：待機 / 走路 / 投擲或手指槍後座
   let armRx = armBaseR.x + (isBang ? Math.sin(time * 2 + phase) * 0.04 : sw * 0.8 - sway);
@@ -528,8 +538,14 @@ export function poseCharacter(model, state) {
     }
   }
   const armKR = throwP >= 0 ? Math.min(1, k * 2.4) : k;
+  if (guardPose) armRx = guardPose.x;
   approach(r.armR.rotation, 'x', armRx, armKR);
-  approach(r.armR.rotation, 'z', armBaseR.z - flinch * 0.5, k);
+  approach(r.armR.rotation, 'z', guardPose ? -guardPose.z : armBaseR.z - flinch * 0.5, k);
+  if (guard === 'barrier') {
+    // 粉筆結界：雙手像在空中畫線
+    r.armL.rotation.x += Math.sin(time * 9) * 0.12;
+    r.armR.rotation.x -= Math.sin(time * 9) * 0.12;
+  }
 
   // 受擊後仰，平時頭微轉動
   approach(r.head.rotation, 'x', -0.3 * flinch, k);
