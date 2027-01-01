@@ -268,7 +268,7 @@ function getHorizontalBasis() {
   return { forward, right };
 }
 
-function resolvePlayerPosition(pos, allowOverLowDesks = false) {
+function resolvePlayerPosition(pos, allowOverLowDesks = false, barriers = []) {
   const { bounds, colliders } = classroom;
   const pad = 0.48;
   pos.x = THREE.MathUtils.clamp(pos.x, bounds.minX + pad, bounds.maxX - pad);
@@ -301,6 +301,35 @@ function resolvePlayerPosition(pos, allowOverLowDesks = false) {
         else if (minEdge === toFront) pos.z = b.min.z - radius;
         else pos.z = b.max.z + radius;
       }
+    }
+  }
+
+  // Block passage through Chalky's fixed 3-person-wide Chalk Barriers (blocks walking & Dog Pounce!)
+  for (const bar of barriers) {
+    const relX = pos.x - bar.center.x;
+    const relZ = pos.z - bar.center.z;
+    const lx = relX * bar.right.x + relZ * bar.right.z;
+    const lz = relX * bar.forward.x + relZ * bar.forward.z;
+
+    const clampedX = THREE.MathUtils.clamp(lx, -bar.halfWidth, bar.halfWidth);
+    const clampedZ = THREE.MathUtils.clamp(lz, -bar.halfThick, bar.halfThick);
+    const dx = lx - clampedX;
+    const dz = lz - clampedZ;
+    const distSq = dx * dx + dz * dz;
+
+    if (distSq < radius * radius) {
+      let pushX = 0;
+      let pushZ = 0;
+      if (distSq > 0.0001) {
+        const dist = Math.sqrt(distSq);
+        const push = radius - dist;
+        pushX = (dx / dist) * push;
+        pushZ = (dz / dist) * push;
+      } else {
+        pushZ = lz >= 0 ? (bar.halfThick + radius - lz) : -(bar.halfThick + radius + lz);
+      }
+      pos.x += bar.right.x * pushX + bar.forward.x * pushZ;
+      pos.z += bar.right.z * pushX + bar.forward.z * pushZ;
     }
   }
 }
@@ -440,8 +469,8 @@ function updateAimTip() {
     : '點擊畫面鎖定滑鼠瞄準（或拖曳／陀螺儀）｜';
   const tips = {
     kai: `${lockPrefix}WASD 移動｜長按蓄力高分真實彈射｜E 翻花繩反彈`,
-    chalky: `${lockPrefix}WASD 走進煙霧不認帳（輸一半）｜Q・E・F 放招`,
-    bang: `${lockPrefix}WASD 移動｜零延遲手指槍｜E 空氣盾・Q 雙指連發`,
+    chalky: `${lockPrefix}WASD 走進煙霧輸一半｜Q 板擦造霧標記｜E 身前畫結界｜F 自身大霧`,
+    bang: `${lockPrefix}WASD 移動｜零延遲手指槍（5 發倒靶）｜E 空氣盾・Q 雙指連發`,
     dog: `${lockPrefix}WASD 定向｜Q / Shift 360° 飛撲｜E 張嘴接住｜左鍵狂舔`,
   };
   aimTip.textContent = tips[charId] || tips.kai;
@@ -967,7 +996,7 @@ function animate() {
 
     camera.position.x += moveVec.x;
     camera.position.z += moveVec.z;
-    resolvePlayerPosition(camera.position, inPounce);
+    resolvePlayerPosition(camera.position, inPounce, weapons.chalkBarriers);
 
     const runSpeed = moveVec.length() / Math.max(dt, 0.001);
     viewmodels.setRunSpeed(runSpeed);
@@ -1002,7 +1031,8 @@ function animate() {
     weapons.isShieldActive(),
     weapons.isDogCatchActive(),
     weapons.isKaiCradleActive(),
-    classroom.colliders
+    classroom.colliders,
+    (p0, p1, label) => weapons.checkBarrierHitSegment(p0, p1, label)
   );
   weapons.update(dt, elapsed, state.combo);
 

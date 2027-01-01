@@ -90,6 +90,83 @@ function intersectSegmentAABB(p0, p1, box, pad = 0.05) {
   return { t: tMin, normal, point };
 }
 
+function intersectSegmentOBB(p0, p1, barrier, pad = 0.06) {
+  const c = barrier.center;
+  const r = barrier.right;
+  const f = barrier.forward;
+
+  const rel0x = p0.x - c.x;
+  const rel0z = p0.z - c.z;
+  const rel1x = p1.x - c.x;
+  const rel1z = p1.z - c.z;
+
+  const lp0 = new THREE.Vector3(
+    rel0x * r.x + rel0z * r.z,
+    p0.y - c.y,
+    rel0x * f.x + rel0z * f.z
+  );
+  const lp1 = new THREE.Vector3(
+    rel1x * r.x + rel1z * r.z,
+    p1.y - c.y,
+    rel1x * f.x + rel1z * f.z
+  );
+
+  const hit = intersectSegmentAABB(lp0, lp1, barrier.localBox, pad);
+  if (!hit) return null;
+
+  const worldPoint = new THREE.Vector3(
+    c.x + r.x * hit.point.x + f.x * hit.point.z,
+    c.y + hit.point.y,
+    c.z + r.z * hit.point.x + f.z * hit.point.z
+  );
+  return { t: hit.t, point: worldPoint };
+}
+
+let cachedBarrierTex = null;
+function getChalkBarrierTexture() {
+  if (cachedBarrierTex) return cachedBarrierTex;
+  const canvas = document.createElement('canvas');
+  canvas.width = 512;
+  canvas.height = 384;
+  const ctx = canvas.getContext('2d');
+
+  const grad = ctx.createLinearGradient(0, 0, 0, 384);
+  grad.addColorStop(0, 'rgba(140, 224, 255, 0.24)');
+  grad.addColorStop(0.5, 'rgba(93, 224, 192, 0.34)');
+  grad.addColorStop(1, 'rgba(255, 224, 102, 0.42)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 512, 384);
+
+  // Hand-drawn chalk border & diagonal hash
+  ctx.strokeStyle = 'rgba(255, 248, 220, 0.9)';
+  ctx.lineWidth = 8;
+  ctx.setLineDash([18, 10]);
+  ctx.strokeRect(10, 10, 492, 364);
+
+  ctx.lineWidth = 3;
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.38)';
+  ctx.setLineDash([10, 12]);
+  for (let x = -200; x < 700; x += 64) {
+    ctx.beginPath();
+    ctx.moveTo(x, 16);
+    ctx.lineTo(x + 180, 368);
+    ctx.stroke();
+  }
+
+  ctx.setLineDash([]);
+  ctx.fillStyle = 'rgba(255, 252, 232, 0.95)';
+  ctx.font = '900 48px "Noto Sans TC", sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('不准過這條線！', 256, 170);
+  ctx.font = '700 26px "Noto Sans TC", sans-serif';
+  ctx.fillStyle = 'rgba(255, 230, 109, 0.95)';
+  ctx.fillText('✕ 投射物無效・禁止通行 ✕', 256, 230);
+
+  cachedBarrierTex = new THREE.CanvasTexture(canvas);
+  return cachedBarrierTex;
+}
+
 export class WeaponSystem {
   constructor(scene, camera, classroom, targetManager, viewmodels, aimController, callbacks) {
     this.scene = scene;
@@ -102,6 +179,7 @@ export class WeaponSystem {
 
     this.projectiles = [];
     this.smokeClouds = [];
+    this.chalkBarriers = [];
     this.tempEffects = [];
     this.chalkIndex = 0;
 
@@ -464,18 +542,40 @@ export class WeaponSystem {
       colorHex,
       bouncesLeft: 0,
       life: 2.6,
-      comic: '叩！標記！',
+      comic: '叩！',
       color: '#ffffff',
     });
   }
 
-  _spawnChalkSmokeCloud(center, radius = 2.35, duration = 7.0, colorful = false) {
+  _markTargetsInSmoke(center, radius, markDuration = 7.5, damage = 0, comicWord = '板擦標記！') {
+    let markedCount = 0;
+    for (const t of this.targets.targets) {
+      if (t.downTimer > 0) continue;
+      const tPos = this.targets.getWorldCenter(t);
+      const horizDist = Math.hypot(tPos.x - center.x, tPos.z - center.z);
+      if (horizDist <= radius + 0.95 && Math.abs(tPos.y - center.y) <= radius + 1.5) {
+        markedCount++;
+        if (damage > 0) {
+          this._registerTargetHit(t, damage, tPos, comicWord, '#5de0c0', markDuration);
+        } else {
+          const wasMarked = t.markTimer > 0.2;
+          this.targets.markTarget(t, markDuration);
+          if (!wasMarked && comicWord) {
+            this.cb.onComicPop(comicWord, tPos.clone().add(new THREE.Vector3(0, 0.55, 0)), '#ffe66d', 0.95);
+          }
+        }
+      }
+    }
+    return markedCount;
+  }
+
+  _spawnChalkSmokeCloud(center, radius = 2.45, duration = 7.0, colorful = false, marksTargets = false) {
     const group = new THREE.Group();
     group.position.copy(center);
-    group.position.y = Math.max(0.85, Math.min(2.6, center.y));
+    group.position.y = Math.max(0.85, Math.min(2.4, center.y));
 
     const puffs = [];
-    const puffCount = colorful ? 22 : 14;
+    const puffCount = colorful ? 28 : 14;
     for (let i = 0; i < puffCount; i++) {
       const col = colorful
         ? CHALK_COLORS[i % CHALK_COLORS.length]
@@ -483,15 +583,17 @@ export class WeaponSystem {
       const puffMat = new THREE.MeshLambertMaterial({
         color: col,
         transparent: true,
-        opacity: 0.72,
+        opacity: colorful ? 0.66 : 0.72,
         depthWrite: false,
       });
-      const r = radius * (0.34 + Math.random() * 0.28);
+      const r = radius * (colorful ? (0.24 + Math.random() * 0.18) : (0.34 + Math.random() * 0.28));
       const puff = new THREE.Mesh(new THREE.IcosahedronGeometry(r, 2), puffMat);
+      const angle = (i / puffCount) * Math.PI * 2 + Math.random() * 0.5;
+      const radial = colorful ? (0.22 + Math.random() * 0.72) * radius : Math.random() * radius * 0.65;
       const offset = new THREE.Vector3(
-        (Math.random() - 0.5) * radius * 1.1,
-        (Math.random() - 0.45) * radius * 0.75,
-        (Math.random() - 0.5) * radius * 1.1
+        Math.cos(angle) * radial,
+        (Math.random() - 0.45) * Math.min(2.4, radius * 0.65),
+        Math.sin(angle) * radial
       );
       puff.position.copy(offset);
       group.add(puff);
@@ -507,13 +609,29 @@ export class WeaponSystem {
       life: duration,
       maxLife: duration,
       colorful,
+      marksTargets,
     });
 
-    this.cb.onComicPop(colorful ? '沙沙沙—！' : '咳咳！好濃的粉筆灰！', group.position.clone().add(new THREE.Vector3(0, 0.9, 0)), '#e5f6f2', 1.15);
+    this.cb.onComicPop(
+      colorful ? '大掃除濃霧！沙沙沙—！' : '咳咳！板擦濃霧！',
+      group.position.clone().add(new THREE.Vector3(0, 0.9, 0)),
+      '#e5f6f2',
+      colorful ? 1.24 : 1.12
+    );
+  }
+
+  _detonateEraser(pos, directTarget = null) {
+    const radius = 2.45;
+    this._spawnChalkSmokeCloud(pos, radius, 7.0, false, true);
+    if (directTarget) {
+      const tPos = this.targets.getWorldCenter(directTarget);
+      this._registerTargetHit(directTarget, 25, tPos, '拍拍！標記！', '#ffffff', 7.5);
+    }
+    this._markTargetsInSmoke(pos, radius, 7.5, 0, '板擦標記！');
   }
 
   castChalkySkill1() {
-    // Throw spinning chalkboard eraser -> explodes into 3D chalk dust smoke!
+    // Throw spinning chalkboard eraser -> explodes into 3D chalk dust smoke & marks targets!
     sound.playEraserClap();
     this.viewmodels.triggerEraserClap();
     this.aim.addRecoil(0.025, 0);
@@ -547,7 +665,7 @@ export class WeaponSystem {
       damage: 25,
       bouncesLeft: 0,
       life: 2.2,
-      comic: '拍拍！',
+      comic: '拍拍！標記！',
       color: '#ffffff',
     });
 
@@ -556,76 +674,127 @@ export class WeaponSystem {
   }
 
   castChalkySkill2() {
-    // Glowing Chalk Line Barrier across the classroom floor!
+    // Fixed Chalk Barrier right in front of player (~3 people wide: 3.0m x 2.2m)
+    // Nullifies all projectiles passing through AND physically blocks passage!
     sound.playChalkLine();
     this.viewmodels.triggerFireRecoil(0.16);
 
-    const dir = this._getAimDir();
-    let targetZ = Math.max(-12.5, Math.min(6.0, this.camera.position.z + dir.z * 8.5));
-    let targetX = THREE.MathUtils.clamp(this.camera.position.x + dir.x * 8.5, -7.5, 7.5);
-    const linePos = new THREE.Vector3(targetX, 0.08, targetZ);
+    const yaw = this.aim.yaw;
+    const forward = new THREE.Vector3(-Math.sin(yaw), 0, -Math.cos(yaw)).normalize();
+    const right = new THREE.Vector3(Math.cos(yaw), 0, -Math.sin(yaw)).normalize();
+
+    const { bounds } = this.classroom;
+    const distAhead = 2.4;
+    const bx = THREE.MathUtils.clamp(this.camera.position.x + forward.x * distAhead, bounds.minX + 1.1, bounds.maxX - 1.1);
+    const bz = THREE.MathUtils.clamp(this.camera.position.z + forward.z * distAhead, bounds.minZ + 1.1, bounds.maxZ - 1.1);
+
+    const width = 3.0; // ~3 people wide
+    const height = 2.2;
+    const halfWidth = width * 0.5;
+    const halfThick = 0.14;
+    const duration = 5.0;
 
     const barrierGroup = new THREE.Group();
-    barrierGroup.position.copy(linePos);
-    const bar = new THREE.Mesh(
-      new THREE.BoxGeometry(5.6, 0.05, 0.16),
+    barrierGroup.position.set(bx, 0, bz);
+    barrierGroup.rotation.y = yaw;
+
+    // Glowing floor chalk line
+    const floorBar = new THREE.Mesh(
+      new THREE.BoxGeometry(width, 0.06, 0.2),
       new THREE.MeshBasicMaterial({ color: 0xffe066, transparent: true, opacity: 0.95 })
     );
-    const glowWall = new THREE.Mesh(
-      new THREE.PlaneGeometry(5.6, 1.45),
-      new THREE.MeshBasicMaterial({
-        color: 0x8ce0ff,
-        transparent: true,
-        opacity: 0.22,
-        side: THREE.DoubleSide,
-        depthWrite: false,
-      })
-    );
-    glowWall.position.y = 0.72;
-    barrierGroup.add(bar, glowWall);
-    this.scene.add(barrierGroup);
+    floorBar.position.y = 0.03;
+    barrierGroup.add(floorBar);
 
-    this.tempEffects.push({
-      kind: 'barrier',
-      mesh: barrierGroup,
-      life: 6.5,
-      maxLife: 6.5,
+    // Top glowing chalk rail
+    const topBar = new THREE.Mesh(
+      new THREE.BoxGeometry(width, 0.05, 0.08),
+      new THREE.MeshBasicMaterial({ color: 0x8ce0ff, transparent: true, opacity: 0.85 })
+    );
+    topBar.position.y = height;
+    barrierGroup.add(topBar);
+
+    // Left & right chalk pillars framing the 3-person-wide barrier
+    const pillarMat = new THREE.MeshBasicMaterial({ color: 0xfff8dc, transparent: true, opacity: 0.92 });
+    [-halfWidth, halfWidth].forEach((px) => {
+      const pillar = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.065, height, 10), pillarMat);
+      pillar.position.set(px, height * 0.5, 0);
+      barrierGroup.add(pillar);
     });
 
-    // Mark & stun targets near the chalk line
-    for (const t of this.targets.targets) {
-      if (t.downTimer > 0) continue;
-      const tPos = this.targets.getWorldCenter(t);
-      if (tPos.distanceTo(linePos) < 3.8) {
-        this._registerTargetHit(t, 38, tPos, '越線犯規！', '#ffe066', 8.0);
+    // Main translucent chalk energy wall (also raycastable for hitscan blocking!)
+    const wallMat = new THREE.MeshBasicMaterial({
+      map: getChalkBarrierTexture(),
+      transparent: true,
+      opacity: 0.88,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    const wallMesh = new THREE.Mesh(new THREE.PlaneGeometry(width, height), wallMat);
+    wallMesh.position.y = height * 0.5;
+    barrierGroup.add(wallMesh);
+
+    this.scene.add(barrierGroup);
+
+    this.chalkBarriers.push({
+      group: barrierGroup,
+      wallMesh,
+      center: new THREE.Vector3(bx, 0, bz),
+      forward,
+      right,
+      halfWidth,
+      height,
+      halfThick,
+      localBox: new THREE.Box3(
+        new THREE.Vector3(-halfWidth, 0, -halfThick),
+        new THREE.Vector3(halfWidth, height, halfThick)
+      ),
+      life: duration,
+      maxLife: duration,
+    });
+
+    // Prompt a nearby cardboard target to shoot so solo players immediately see the barrier nullify it!
+    this.targets.triggerPromptShot(this.camera.position);
+
+    this.cb.onComicPop('粉筆結界！不准過線！', new THREE.Vector3(bx, 1.5, bz), '#ffe066', 1.2);
+  }
+
+  checkBarrierHitSegment(p0, p1, shotLabel = '投射物') {
+    for (const b of this.chalkBarriers) {
+      const hit = intersectSegmentOBB(p0, p1, b, 0.08);
+      if (hit) {
+        sound.playChalkHit();
+        this._spawnImpactParticles(hit.point, 0xffe066, 9, 2.8, 0.36);
+        this._spawnImpactParticles(hit.point, 0x8ce0ff, 5, 2.2, 0.32);
+        this.cb.onComicPop(`結界無效！擋下${shotLabel}`, hit.point, '#e5f6f2', 1.0);
+        return hit.point;
       }
     }
-
-    this.cb.onComicPop('不准過這條線！', linePos.clone().add(new THREE.Vector3(0, 1.2, 0)), '#ffe066', 1.2);
+    return null;
   }
 
   castChalkyUlt() {
-    // Great Cleaning Day: Chalkboard Blizzard!
+    // Self-centered large chalk smoke dome (much larger than eraser smoke) that marks opponents inside it!
     sound.playBlizzard();
     this.viewmodels.triggerEraserClap();
     this.aim.addShake(0.045);
 
-    this._spawnChalkSmokeCloud(new THREE.Vector3(-3.4, 1.8, -5.2), 3.4, 8.0, true);
-    this._spawnChalkSmokeCloud(new THREE.Vector3(3.4, 2.0, -7.4), 3.4, 8.0, true);
-    this.targets.markAll(9.0);
+    const origin = this.camera.position.clone();
+    origin.y = Math.max(1.2, origin.y);
+    const ultRadius = 5.4; // >2.2x radius (~4.8x area) vs 2.45m eraser smoke
 
-    for (const t of this.targets.targets) {
-      if (t.downTimer <= 0) {
-        const tPos = this.targets.getWorldCenter(t);
-        this._registerTargetHit(t, 45, tPos, '全場標記！', '#5de0c0', 9.0);
-      }
-    }
+    this._spawnChalkSmokeCloud(origin, ultRadius, 8.5, true, true);
+    this._spawnRingWave(new THREE.Vector3(origin.x, 0.14, origin.z), 0x5de0c0, 5.2, 0.55);
 
-    const popPos = this.camera.position.clone().addScaledVector(this._getAimDir(), 3.0);
-    this.cb.onComicPop('大掃除・板擦暴風雪！', popPos, '#5de0c0', 1.3);
+    const markedCount = this._markTargetsInSmoke(origin, ultRadius, 8.5, 25, '大霧標記！');
+    const popPos = this.camera.position.clone().addScaledVector(this._getAimDir(), 2.8);
+    const label = markedCount > 0
+      ? `板擦大霧陣！標記 ${markedCount} 位對手！`
+      : '板擦大霧陣！展開大範圍濃霧！';
+    this.cb.onComicPop(label, popPos, '#5de0c0', 1.28);
   }
 
-  // ==================== BANG (中二指槍小翔) ====================
+  // ==================== BANG (中二指槍小翔 — Nerfed: 5 hits to knock down) ====================
   fireBangPrimary(side = 'right', combo = 0, isRapid = false) {
     sound.playFingerBang(Math.min(combo, 10));
     this.viewmodels.triggerFireRecoil(isRapid ? 0.08 : 0.16);
@@ -638,13 +807,32 @@ export class WeaponSystem {
     const hits = this.raycaster.intersectObjects(hitMeshes, false);
     const coverMeshes = this.classroom.coverMeshes || [];
     const coverHits = coverMeshes.length > 0 ? this.raycaster.intersectObjects(coverMeshes, false) : [];
+    const barrierMeshes = this.chalkBarriers.map((b) => b.wallMesh);
+    const barrierHits = barrierMeshes.length > 0 ? this.raycaster.intersectObjects(barrierMeshes, false) : [];
 
     const firstTarget = hits[0] || null;
     const firstCover = coverHits[0] || null;
-    const blockedByCover = Boolean(firstCover && (!firstTarget || firstCover.distance < firstTarget.distance));
+    const firstBarrier = barrierHits[0] || null;
+
+    const blockedByBarrier = Boolean(
+      firstBarrier &&
+      (!firstTarget || firstBarrier.distance < firstTarget.distance) &&
+      (!firstCover || firstBarrier.distance < firstCover.distance)
+    );
+    const blockedByCover = Boolean(
+      !blockedByBarrier &&
+      firstCover &&
+      (!firstTarget || firstCover.distance < firstTarget.distance)
+    );
 
     let endPoint;
-    if (blockedByCover) {
+    if (blockedByBarrier) {
+      endPoint = firstBarrier.point.clone();
+      this._spawnImpactParticles(endPoint, 0xffe066, 8, 2.6, 0.35);
+      if (!isRapid) {
+        this.cb.onComicPop('結界無效！', endPoint, '#e5f6f2', 0.92);
+      }
+    } else if (blockedByCover) {
       endPoint = firstCover.point.clone();
       if (!isRapid) {
         this.cb.onComicPop('噹！掩體！', endPoint, '#d8e2dc', 0.85);
@@ -653,9 +841,13 @@ export class WeaponSystem {
       endPoint = firstTarget.point.clone();
       const target = firstTarget.object.userData.target;
       if (target) {
-        const dmg = isRapid ? 20 : 38 + Math.min(combo * 3, 24);
-        const word = isRapid ? '噠！' : (combo >= 3 ? '超準砰！！' : '砰！');
-        this._registerTargetHit(target, dmg, endPoint, word, '#7cd4ff');
+        // Nerfed: strictly 20 dmg primary (5 shots per 100-vibe target) & lower score
+        const dmg = isRapid ? 12 : 20;
+        const scoreOpts = isRapid
+          ? { hitScore: 4, tagOutBonus: -40 }
+          : { hitScore: 6, tagOutBonus: -35 };
+        const word = isRapid ? '噠！' : (combo >= 4 ? '連發砰！' : '砰！');
+        this._registerTargetHit(target, dmg, endPoint, word, '#7cd4ff', 0, scoreOpts);
       }
     } else {
       endPoint = this.camera.position.clone().addScaledVector(this._getAimDir(), 28);
@@ -687,7 +879,7 @@ export class WeaponSystem {
   }
 
   castBangUlt() {
-    // Imagination Mega Finger Beam!
+    // Imagination Mega Finger Beam (nerfed dmg/score & blocked by Chalk Barrier)
     sound.playMegaBeam();
     this.viewmodels.triggerBeamPose(0.95);
     this.aim.addRecoil(0.055, 0);
@@ -695,26 +887,40 @@ export class WeaponSystem {
 
     const dir = this._getAimDir();
     const start = this.camera.position.clone().add(new THREE.Vector3(0, -0.14, 0)).addScaledVector(dir, 0.7);
-    const end = start.clone().addScaledVector(dir, 29);
+    let beamLength = 29;
+
+    this.raycaster.set(this.camera.position.clone(), dir);
+    const barrierMeshes = this.chalkBarriers.map((b) => b.wallMesh);
+    const barrierHits = barrierMeshes.length > 0 ? this.raycaster.intersectObjects(barrierMeshes, false) : [];
+    if (barrierHits.length > 0) {
+      beamLength = Math.max(0.8, barrierHits[0].distance - 0.7);
+      this._spawnImpactParticles(barrierHits[0].point, 0xffe066, 14, 3.6, 0.45);
+      this.cb.onComicPop('結界無效！擋下手指砲！', barrierHits[0].point, '#e5f6f2', 1.15);
+    }
+
+    const end = start.clone().addScaledVector(dir, beamLength);
 
     // Multi-layered rainbow comic laser!
     this._spawnBeamLine(start, end, 0xffffff, 0.14, 0.78);
     this._spawnBeamLine(start, end, 0x5cc8ff, 0.28, 0.72);
     this._spawnBeamLine(start, end, 0xffca3a, 0.38, 0.55);
 
-    // Hit every target along the wide beam cylinder!
+    // Hit targets along the beam up to barrier clip distance
+    const maxHitDist = barrierHits.length > 0 ? barrierHits[0].distance : 30;
     const beamRay = new THREE.Ray(this.camera.position.clone(), dir);
     for (const t of this.targets.targets) {
       if (t.downTimer > 0) continue;
       const tPos = this.targets.getWorldCenter(t);
+      const along = tPos.clone().sub(this.camera.position).dot(dir);
+      if (along < 0 || along > maxHitDist) continue;
       const closest = new THREE.Vector3();
       beamRay.closestPointToPoint(tPos, closest);
       if (closest.distanceTo(tPos) < 1.85) {
-        this._registerTargetHit(t, 120, tPos, '太犯規啦！！', '#ffca3a');
+        this._registerTargetHit(t, 80, tPos, '手指砲命中！', '#ffca3a', 0, { hitScore: 24, tagOutBonus: -25 });
       }
     }
 
-    this.cb.onComicPop('轟——！！想像力手指砲！', start.clone().addScaledVector(dir, 3.6), '#ffca3a', 1.38);
+    this.cb.onComicPop('轟——！！想像力手指砲！', start.clone().addScaledVector(dir, Math.min(3.6, beamLength * 0.6)), '#ffca3a', 1.32);
   }
 
   // ==================== DOG (校狗小黃) ====================
@@ -928,46 +1134,63 @@ export class WeaponSystem {
       p.mesh.rotation.x += dt * 14;
       p.mesh.rotation.y += dt * 11;
 
-      // Check target collisions
+      // Check Chalky's fixed Chalk Barriers first: nullify ALL projectiles passing through!
       let consumed = false;
-      for (const t of this.targets.targets) {
-        if (t.downTimer > 0) continue;
-        const tPos = this.targets.getWorldCenter(t);
-        const radius = t.hitRadius + (p.kind === 'megaball' ? 0.35 : 0.12);
-        if (p.pos.distanceTo(tPos) < radius) {
-          if (p.kind === 'eraser') {
-            this._spawnChalkSmokeCloud(p.pos, 2.4, 7.0, false);
-            this._registerTargetHit(t, p.damage, tPos, '拍拍！', '#ffffff', 7.0);
-            consumed = true;
-          } else if (p.kind === 'megaball') {
-            this._explodeMegaBall(p.pos);
-            p.vel.z *= -0.8;
-            p.vel.y = Math.abs(p.vel.y) + 4;
-            p.bouncesLeft--;
-            if (p.bouncesLeft <= 0) consumed = true;
-          } else {
-            const isRubber = p.kind === 'rubber' || p.kind === 'reflected';
-            const bounceCount = p.bounceCount || 0;
-            const bonusPts = isRubber && bounceCount > 0 ? bounceCount * 15 : 0;
-            const scoreOpts = {
-              hitScore: p.hitScore != null ? p.hitScore + bonusPts : undefined,
-              tagOutBonus: p.tagOutBonus != null ? p.tagOutBonus + bonusPts : undefined,
-              showPoints: Boolean(p.showPoints),
-            };
-            const hitWord = isRubber && bounceCount > 0 ? '反彈啪！' : p.comic;
-            this._registerTargetHit(
-              t,
-              p.damage,
-              tPos,
-              hitWord,
-              p.color,
-              p.kind === 'chalk' ? 7.5 : 0,
-              scoreOpts
-            );
-            this._spawnImpactParticles(p.pos, p.colorHex ?? 0xffb703, 9, 3.0, 0.45);
-            consumed = true;
+      if (this.chalkBarriers.length > 0) {
+        const labelMap = {
+          rubber: '橡皮筋',
+          reflected: '反彈彈',
+          megaball: '橡皮筋大球',
+          chalk: '粉筆',
+          eraser: '板擦',
+        };
+        const barrierHitPt = this.checkBarrierHitSegment(prevPos, p.pos, labelMap[p.kind] || '投射物');
+        if (barrierHitPt) {
+          consumed = true;
+        }
+      }
+
+      // Check target collisions
+      if (!consumed) {
+        for (const t of this.targets.targets) {
+          if (t.downTimer > 0) continue;
+          const tPos = this.targets.getWorldCenter(t);
+          const radius = t.hitRadius + (p.kind === 'megaball' ? 0.35 : 0.12);
+          if (p.pos.distanceTo(tPos) < radius) {
+            if (p.kind === 'eraser') {
+              this._detonateEraser(p.pos, t);
+              consumed = true;
+            } else if (p.kind === 'megaball') {
+              this._explodeMegaBall(p.pos);
+              p.vel.z *= -0.8;
+              p.vel.y = Math.abs(p.vel.y) + 4;
+              p.bouncesLeft--;
+              if (p.bouncesLeft <= 0) consumed = true;
+            } else {
+              const isRubber = p.kind === 'rubber' || p.kind === 'reflected';
+              const bounceCount = p.bounceCount || 0;
+              const bonusPts = isRubber && bounceCount > 0 ? bounceCount * 15 : 0;
+              const scoreOpts = {
+                hitScore: p.hitScore != null ? p.hitScore + bonusPts : undefined,
+                tagOutBonus: p.tagOutBonus != null ? p.tagOutBonus + bonusPts : undefined,
+                showPoints: Boolean(p.showPoints),
+              };
+              const hitWord = isRubber && bounceCount > 0 ? '反彈啪！' : p.comic;
+              // Chalk throw does NOT mark targets (only Eraser & Ult smoke mark!)
+              this._registerTargetHit(
+                t,
+                p.damage,
+                tPos,
+                hitWord,
+                p.color,
+                0,
+                scoreOpts
+              );
+              this._spawnImpactParticles(p.pos, p.colorHex ?? 0xffb703, 9, 3.0, 0.45);
+              consumed = true;
+            }
+            break;
           }
-          break;
         }
       }
 
@@ -1035,7 +1258,7 @@ export class WeaponSystem {
           p.mesh.position.copy(p.pos);
 
           if (p.kind === 'eraser') {
-            this._spawnChalkSmokeCloud(p.pos, 2.45, 7.0, false);
+            this._detonateEraser(p.pos, null);
             consumed = true;
           } else if (p.kind === 'megaball') {
             this._explodeMegaBall(p.pos);
@@ -1064,7 +1287,7 @@ export class WeaponSystem {
 
       if (consumed || p.life <= 0) {
         if (p.kind === 'eraser' && !consumed) {
-          this._spawnChalkSmokeCloud(p.pos, 2.3, 6.5, false);
+          this._detonateEraser(p.pos, null);
         }
         this.scene.remove(p.mesh);
         this.projectiles.splice(i, 1);
@@ -1085,12 +1308,17 @@ export class WeaponSystem {
         pf.mesh.scale.setScalar(s);
         pf.mesh.position.x = pf.basePos.x + Math.sin(elapsed * 0.9 + pf.phase) * 0.16;
         pf.mesh.position.y = pf.basePos.y + Math.cos(elapsed * 0.8 + pf.phase) * 0.12;
-        pf.mesh.material.opacity = 0.68 * alpha;
+        pf.mesh.material.opacity = (cloud.colorful ? 0.62 : 0.68) * alpha;
       });
 
+      // Continuously mark any opponent standing inside eraser / ult smoke!
+      if (cloud.marksTargets && cloud.life > 0.4) {
+        this._markTargetsInSmoke(cloud.center, cloud.radius, 3.5, 0, null);
+      }
+
       const dist = cloud.center.distanceTo(this.camera.position);
-      if (dist < cloud.radius + 3.2) {
-        maxSmokeInfluence = Math.max(maxSmokeInfluence, alpha * 0.75);
+      if (dist < cloud.radius + 2.2) {
+        maxSmokeInfluence = Math.max(maxSmokeInfluence, alpha * 0.72);
       }
 
       if (cloud.life <= 0) {
@@ -1100,7 +1328,25 @@ export class WeaponSystem {
     }
     this.cb.onSmokeDepth(maxSmokeInfluence);
 
-    // Update temporary beams, particles, rings, chalk barrier
+    // Update Chalky's Fixed Chalk Barriers
+    for (let i = this.chalkBarriers.length - 1; i >= 0; i--) {
+      const b = this.chalkBarriers[i];
+      b.life -= dt;
+      const fade = b.life < 1.0 ? Math.max(0, b.life) : 1.0;
+      const pulse = 0.82 + Math.sin(elapsed * 7 + i) * 0.08;
+      b.group.children.forEach((c) => {
+        if (c.material) {
+          c.material.opacity = c === b.wallMesh ? 0.88 * pulse * fade : 0.92 * fade;
+        }
+      });
+
+      if (b.life <= 0) {
+        this.scene.remove(b.group);
+        this.chalkBarriers.splice(i, 1);
+      }
+    }
+
+    // Update temporary beams, particles, rings
     for (let i = this.tempEffects.length - 1; i >= 0; i--) {
       const fx = this.tempEffects[i];
       fx.life -= dt;

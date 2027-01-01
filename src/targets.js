@@ -380,7 +380,7 @@ export class TargetManager {
         target.frontMat.map = target.taggedTex;
         target.frontMat.needsUpdate = true;
       }
-      const baseTagPts = target.points + (options.tagOutBonus || 0);
+      const baseTagPts = Math.max(10, target.points + (options.tagOutBonus || 0));
       const pts = Math.max(1, Math.round(baseTagPts * denyMult));
       return {
         hit: true,
@@ -451,7 +451,7 @@ export class TargetManager {
 
   /**
    * Prompts the nearest upright cardboard classmate to fire a playful mock shot
-   * so players testing Catch/Shield in solo prototype immediately get a shot to intercept!
+   * so players testing Catch/Shield/Barrier in solo prototype immediately get a shot to intercept!
    */
   triggerPromptShot(playerPos) {
     let best = null;
@@ -472,7 +472,17 @@ export class TargetManager {
     }
   }
 
-  update(dt, elapsed, playerPos, isPlaying, shieldActive, catchActive = false, cradleActive = false, colliders = []) {
+  update(
+    dt,
+    elapsed,
+    playerPos,
+    isPlaying,
+    shieldActive,
+    catchActive = false,
+    cradleActive = false,
+    colliders = [],
+    checkBarrierHit = null
+  ) {
     for (const t of this.targets) {
       if (t.markTimer > 0) {
         t.markTimer -= dt;
@@ -541,15 +551,26 @@ export class TargetManager {
       const wad = this.paperWads[i];
       wad.life -= dt;
       wad.vel.y -= 4.2 * dt;
+      const prevWadPos = wad.mesh.position.clone();
       wad.mesh.position.addScaledVector(wad.vel, dt);
       wad.mesh.rotation.x += dt * 8;
       wad.mesh.rotation.y += dt * 6;
 
-      // Block incoming shots behind tall classroom cover
-      for (const col of colliders) {
-        if (col.isTall && col.box.containsPoint(wad.mesh.position)) {
+      // Nullify incoming shots hitting Chalky's Chalk Barrier
+      if (checkBarrierHit) {
+        const hitPt = checkBarrierHit(prevWadPos, wad.mesh.position, wad.label);
+        if (hitPt) {
           wad.life = 0;
-          break;
+        }
+      }
+
+      // Block incoming shots behind tall classroom cover
+      if (wad.life > 0) {
+        for (const col of colliders) {
+          if (col.isTall && col.box.containsPoint(wad.mesh.position)) {
+            wad.life = 0;
+            break;
+          }
         }
       }
 
