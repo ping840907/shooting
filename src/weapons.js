@@ -183,12 +183,15 @@ export class WeaponSystem {
     this.tempEffects = [];
     this.chalkIndex = 0;
 
-    // Active buffs
+    // Active buffs & skill busy timers
     this.rapidFireTimer = 0;
     this.rapidTickTimer = 0;
     this.rapidSide = 'right';
     this.shieldTimer = 0;
     this.kaiCradleTimer = 0;
+    this.kaiRulerBurstTimer = 0;
+    this.kaiRulerBurstTimeouts = [];
+    this.kaiUltLockTimer = 0;
 
     this.raycaster = new THREE.Raycaster();
   }
@@ -348,6 +351,7 @@ export class WeaponSystem {
 
   castKaiSkill1() {
     // 5-band wooden ruler burst! (each can ricochet once)
+    this.kaiRulerBurstTimer = 0.45;
     this.viewmodels.triggerRulerBurst();
     const baseDir = this._getAimDir();
     const rightAxis = new THREE.Vector3(1, 0, 0).applyQuaternion(this.camera.quaternion);
@@ -355,7 +359,7 @@ export class WeaponSystem {
 
     const offsets = [-0.11, -0.055, 0, 0.055, 0.11];
     offsets.forEach((spread, idx) => {
-      setTimeout(() => {
+      const tid = setTimeout(() => {
         sound.playRubberSnap(0.45);
         this.viewmodels.triggerFireRecoil(0.08);
         this.aim.addRecoil(0.015, (Math.random() - 0.5) * 0.012);
@@ -394,6 +398,7 @@ export class WeaponSystem {
           colorHex: RAINBOW_COLORS[idx % RAINBOW_COLORS.length],
         });
       }, idx * 75);
+      this.kaiRulerBurstTimeouts.push(tid);
     });
 
     const popPos = this.camera.position.clone().addScaledVector(baseDir, 2.8);
@@ -422,8 +427,20 @@ export class WeaponSystem {
     }
   }
 
+  cancelKaiSkills() {
+    this.cancelKaiCradle();
+    this.kaiRulerBurstTimer = 0;
+    this.kaiUltLockTimer = 0;
+    this.kaiRulerBurstTimeouts.forEach((tid) => clearTimeout(tid));
+    this.kaiRulerBurstTimeouts.length = 0;
+  }
+
   isKaiCradleActive() {
     return (this.kaiCradleTimer || 0) > 0;
+  }
+
+  isKaiSkillBusy() {
+    return (this.kaiRulerBurstTimer || 0) > 0 || (this.kaiCradleTimer || 0) > 0 || (this.kaiUltLockTimer || 0) > 0;
   }
 
   spawnReflectedShot(startPos, shotLabel = '紙團') {
@@ -462,6 +479,7 @@ export class WeaponSystem {
 
   castKaiUlt() {
     // Giant Rainbow Rubber Band Ball!
+    this.kaiUltLockTimer = 0.42;
     sound.playRubberSnap(1.0);
     sound.playRubberBounce();
     this.viewmodels.triggerFireRecoil(0.32);
@@ -870,6 +888,18 @@ export class WeaponSystem {
     this.cb.onComicPop('噠噠噠！雙指連發！', popPos, '#7cd4ff', 1.2);
   }
 
+  isBangRapidActive() {
+    return (this.rapidFireTimer || 0) > 0;
+  }
+
+  cancelBangRapid() {
+    if (this.rapidFireTimer > 0) {
+      this.rapidFireTimer = 0;
+      this.rapidTickTimer = 0;
+      this.viewmodels.triggerRapidMode(0);
+    }
+  }
+
   castBangSkill2() {
     // "我有防護罩!" Imaginary Forcefield (4.5s)
     sound.playShieldUp();
@@ -1086,7 +1116,7 @@ export class WeaponSystem {
       }
     }
 
-    // Kai Cat's Cradle Reflect timer
+    // Kai Cat's Cradle Reflect & skill busy timers
     if (this.kaiCradleTimer > 0) {
       this.kaiCradleTimer -= dt;
       if (this.kaiCradleTimer <= 0) {
@@ -1094,6 +1124,12 @@ export class WeaponSystem {
         this.viewmodels.setKaiCradleVisual(false);
         if (this.cb.onCradleChange) this.cb.onCradleChange(false);
       }
+    }
+    if (this.kaiRulerBurstTimer > 0) {
+      this.kaiRulerBurstTimer = Math.max(0, this.kaiRulerBurstTimer - dt);
+    }
+    if (this.kaiUltLockTimer > 0) {
+      this.kaiUltLockTimer = Math.max(0, this.kaiUltLockTimer - dt);
     }
 
     // Dog Zoomies frenzy auto-lick aura (tightened close-up radius)

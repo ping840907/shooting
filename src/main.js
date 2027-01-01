@@ -430,7 +430,10 @@ function selectCharacter(charId) {
     dashOverlay.classList.remove('is-active');
   }
   if (charId !== 'kai') {
-    weapons.cancelKaiCradle();
+    weapons.cancelKaiSkills();
+  }
+  if (charId !== 'bang') {
+    weapons.cancelBangRapid();
   }
 
   const c = CHARACTERS[charId];
@@ -516,11 +519,42 @@ function updateCooldownUI() {
       label.textContent = '';
     }
   });
+
+  // Visual lock feedback for mutually exclusive primary & skills
+  btnFire.classList.toggle('is-locked', isPrimaryLocked());
+  btnSkill1.classList.toggle('is-locked', isSkillLockedByPrimary(char, 'skill1'));
+  btnSkill2.classList.toggle('is-locked', isSkillLockedByPrimary(char, 'skill2'));
+  btnSkillUlt.classList.toggle('is-locked', isSkillLockedByPrimary(char, 'ult'));
 }
 
 // ==================== COMBAT ACTIONS ====================
+let lastLockHintAt = 0;
+function showLockHint(text) {
+  const now = performance.now();
+  if (now - lastLockHintAt < 650) return;
+  lastLockHintAt = now;
+  spawnComicPop(text, null, '#e5e7eb', 0.9);
+}
+
+function isPrimaryLocked() {
+  if (state.activeChar === 'kai' && weapons.isKaiSkillBusy()) return true;
+  if (state.activeChar === 'bang' && weapons.isBangRapidActive()) return true;
+  return false;
+}
+
+function isSkillLockedByPrimary(char, slot) {
+  if (char === 'kai') {
+    return state.isCharging || state.primaryHeldSources.size > 0 || state.kaiQueuedRatio !== null;
+  }
+  if (char === 'bang' && slot === 'skill1') {
+    return state.primaryHeldSources.size > 0;
+  }
+  return false;
+}
+
 function beginKaiCharge() {
   if (state.isCharging || state.activeChar !== 'kai' || state.mode !== 'playing') return;
+  if (weapons.isKaiSkillBusy()) return;
   state.isCharging = true;
   state.chargeTime = 0;
   state.kaiQueuedRatio = null;
@@ -531,6 +565,10 @@ function startPrimaryAction(source = 'button') {
   if (state.mode !== 'playing') return;
   sound.ensureContext();
   state.primaryHeldSources.add(source);
+  if (isPrimaryLocked()) {
+    showLockHint(state.activeChar === 'kai' ? '技能施放中無法普攻！' : '雙指連發中無法普攻！');
+    return;
+  }
   if (state.activeChar === 'kai') {
     state.kaiOverstretched = false;
     beginKaiCharge();
@@ -551,6 +589,7 @@ function releasePrimaryAction(source = 'button') {
     const ratio = Math.min(1, state.chargeTime / 0.95);
     state.chargeTime = 0;
     viewmodels.setCharge(0);
+    if (weapons.isKaiSkillBusy()) return;
     if (state.primaryCd <= 0) {
       state.primaryCd = CHARACTERS.kai.skills.primary.cooldown;
       weapons.fireKaiPrimary(ratio);
@@ -562,6 +601,7 @@ function releasePrimaryAction(source = 'button') {
 }
 
 function fireInstantPrimary() {
+  if (isPrimaryLocked()) return;
   if (state.primaryCd > 0) return;
   const char = state.activeChar;
   state.primaryCd = CHARACTERS[char].skills.primary.cooldown;
@@ -582,6 +622,12 @@ function castSkill(slot) {
   const char = state.activeChar;
   const cds = state.cooldowns[char];
 
+  // Mutual exclusion: Kai cannot use skills while charging/firing primary; Bang cannot start Rapid Fire while holding primary
+  if (isSkillLockedByPrimary(char, slot)) {
+    showLockHint(char === 'kai' ? '普攻蓄力中無法放招！' : '普攻中無法開連發！');
+    return;
+  }
+
   if (char === 'dog' && slot === 'skill1') {
     executeDogPounce();
     return;
@@ -591,6 +637,7 @@ function castSkill(slot) {
   cds[slot] = CHARACTERS[char].skills[slot].cooldown;
 
   if (char === 'kai') {
+    state.kaiQueuedRatio = null;
     if (slot === 'skill1') weapons.castKaiSkill1();
     if (slot === 'skill2') weapons.castKaiSkill2();
     if (slot === 'ult') weapons.castKaiUlt();
@@ -750,7 +797,8 @@ document.getElementById('btn-back-menu').addEventListener('click', () => {
   settingsPopover.classList.add('hidden');
   dashOverlay.classList.remove('is-active');
   weapons.cancelDogCatch();
-  weapons.cancelKaiCradle();
+  weapons.cancelKaiSkills();
+  weapons.cancelBangRapid();
   camera.position.copy(HOME_POS);
 });
 
@@ -1039,21 +1087,27 @@ function animate() {
 
     dashOverlay.classList.toggle('is-active', inPounce || zoomies);
 
-    // Fire buffered Kai quick-tap release the instant cooldown ends
-    if (state.activeChar === 'kai' && state.kaiQueuedRatio !== null && state.primaryCd <= 0) {
+    // Fire buffered Kai quick-tap release the instant cooldown ends (if no Kai skill is active)
+    if (state.activeChar === 'kai' && state.kaiQueuedRatio !== null && state.primaryCd <= 0 && !isPrimaryLocked()) {
       const queued = state.kaiQueuedRatio;
       state.kaiQueuedRatio = null;
       state.primaryCd = CHARACTERS.kai.skills.primary.cooldown;
       weapons.fireKaiPrimary(queued);
     }
 
-    // Ensure Kai begins charging immediately whenever primary is held (unless overstretched)
-    if (state.activeChar === 'kai' && !state.isCharging && !state.kaiOverstretched && state.primaryHeldSources.size > 0) {
+    // Ensure Kai begins charging immediately whenever primary is held (unless overstretched or skill active)
+    if (
+      state.activeChar === 'kai' &&
+      !state.isCharging &&
+      !state.kaiOverstretched &&
+      !isPrimaryLocked() &&
+      state.primaryHeldSources.size > 0
+    ) {
       beginKaiCharge();
     }
 
-    // Continuous auto-fire while holding Fire / Space for non-charge characters!
-    if (state.primaryHeldSources.size > 0 && state.activeChar !== 'kai' && state.primaryCd <= 0) {
+    // Continuous auto-fire while holding Fire / Space for non-charge characters (blocked during Bang Rapid Fire)
+    if (state.primaryHeldSources.size > 0 && state.activeChar !== 'kai' && !isPrimaryLocked() && state.primaryCd <= 0) {
       fireInstantPrimary();
     }
   } else {

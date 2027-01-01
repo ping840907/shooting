@@ -951,6 +951,13 @@ body {
   cursor: not-allowed;
 }
 
+.skill-btn.is-locked,
+.fire-btn.is-locked {
+  opacity: 0.46;
+  filter: grayscale(0.4);
+  cursor: not-allowed;
+}
+
 .skill-key {
   position: absolute;
   top: 5px;
