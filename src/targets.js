@@ -1,122 +1,21 @@
 import * as THREE from 'three';
+import { buildCharacterModel, poseCharacter, setCharacterFlash, setCharacterTagged } from './models.js';
 
-const CLASSMATE_STYLES = [
-  { name: '紙板小明', shirt: '#4ea8de', hat: '#ffd166', line: '算你贏啦！' },
-  { name: '紙板小粉', shirt: '#2d8a75', hat: '#ffffff', line: '霧裡不算啦！', isChalkyTarget: true },
-  { name: '紙板阿胖', shirt: '#52b788', hat: '#ff9f1c', line: '哎呀犯規！' },
-  { name: '紙板班長', shirt: '#7b8cde', hat: '#e76f51', line: '好準喔！' },
-  { name: '紙板美美', shirt: '#f28482', hat: '#f6bd60', line: '被點到了！' },
-  { name: '紙板小粉', shirt: '#2d8a75', hat: '#ffe066', line: '煙這麼大輸一半！', isChalkyTarget: true },
+const THROW_DURATION = 0.6;
+
+// 10 位同學角色靶：每位都是四位主角之一的「分身」，帶有基礎動作（待機／踱步／投擲／受擊／倒下）
+const CLASSMATE_ROSTER = [
+  { kind: 'kai', variant: 0, name: '橡皮筋小凱', line: '算你贏啦！' },
+  { kind: 'chalky', variant: 0, name: '值日生小粉', line: '霧裡不算啦！' },
+  { kind: 'bang', variant: 0, name: '指槍小翔', line: '我的右手...暴走了！' },
+  { kind: 'dog', variant: 0, name: '校狗小黃', line: '汪！被點到了！' },
+  { kind: 'kai', variant: 1, name: '彈弓阿豪', line: '哎呀犯規！' },
+  { kind: 'chalky', variant: 1, name: '黑板小美', line: '煙這麼大輸一半！' },
+  { kind: 'bang', variant: 1, name: '暗黑小宇', line: '好準喔！' },
+  { kind: 'dog', variant: 1, name: '隔壁班小黑黃', line: '嗚汪～投降！' },
+  { kind: 'kai', variant: 2, name: '尺尺小傑', line: '被點到了！' },
+  { kind: 'bang', variant: 0, name: '影分身小翔', line: '這不是我的極限！' },
 ];
-
-function createCardboardTexture(style, tagged = false) {
-  const canvas = document.createElement('canvas');
-  canvas.width = 256;
-  canvas.height = 320;
-  const ctx = canvas.getContext('2d');
-
-  // Cardboard kraft outline silhouette
-  ctx.fillStyle = '#d9b382';
-  ctx.strokeStyle = '#23262b';
-  ctx.lineWidth = 8;
-
-  // Rounded body card
-  ctx.beginPath();
-  ctx.roundRect(24, 18, 208, 286, 26);
-  ctx.fill();
-  ctx.stroke();
-
-  // Shirt torso
-  ctx.fillStyle = style.shirt;
-  ctx.beginPath();
-  ctx.roundRect(42, 168, 172, 122, 18);
-  ctx.fill();
-  ctx.lineWidth = 5;
-  ctx.stroke();
-
-  // Bullseye chalk target on chest
-  ctx.strokeStyle = '#ffffff';
-  ctx.lineWidth = 5;
-  ctx.beginPath();
-  ctx.arc(128, 228, 34, 0, Math.PI * 2);
-  ctx.stroke();
-  ctx.beginPath();
-  ctx.arc(128, 228, 16, 0, Math.PI * 2);
-  ctx.stroke();
-  ctx.fillStyle = '#ffdd4a';
-  ctx.beginPath();
-  ctx.arc(128, 228, 6, 0, Math.PI * 2);
-  ctx.fill();
-
-  // Head circle
-  ctx.fillStyle = '#ffe5c2';
-  ctx.strokeStyle = '#23262b';
-  ctx.lineWidth = 6;
-  ctx.beginPath();
-  ctx.arc(128, 108, 52, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.stroke();
-
-  // Paper folded hat
-  ctx.fillStyle = style.hat;
-  ctx.beginPath();
-  ctx.moveTo(68, 76);
-  ctx.lineTo(128, 26);
-  ctx.lineTo(188, 76);
-  ctx.closePath();
-  ctx.fill();
-  ctx.stroke();
-
-  // Face expression
-  ctx.strokeStyle = '#23262b';
-  ctx.fillStyle = '#23262b';
-  ctx.lineWidth = 5;
-  ctx.lineCap = 'round';
-  if (!tagged) {
-    // Playful smiling face
-    ctx.beginPath();
-    ctx.arc(110, 104, 6, 0, Math.PI * 2);
-    ctx.arc(146, 104, 6, 0, Math.PI * 2);
-    ctx.fill();
-    // Rosy cheeks
-    ctx.fillStyle = 'rgba(242, 132, 130, 0.55)';
-    ctx.beginPath();
-    ctx.arc(96, 118, 9, 0, Math.PI * 2);
-    ctx.arc(160, 118, 9, 0, Math.PI * 2);
-    ctx.fill();
-    // Big grin
-    ctx.beginPath();
-    ctx.arc(128, 118, 18, 0.15 * Math.PI, 0.85 * Math.PI);
-    ctx.stroke();
-  } else {
-    // Surprised happy "X_X" / ">_<" tagged-out doodle!
-    ctx.beginPath();
-    ctx.moveTo(100, 96);
-    ctx.lineTo(116, 112);
-    ctx.moveTo(116, 96);
-    ctx.lineTo(100, 112);
-    ctx.moveTo(140, 96);
-    ctx.lineTo(156, 112);
-    ctx.moveTo(156, 96);
-    ctx.lineTo(140, 112);
-    ctx.stroke();
-
-    ctx.fillStyle = '#ea5b2b';
-    ctx.beginPath();
-    ctx.arc(128, 132, 11, 0, Math.PI * 2);
-    ctx.fill();
-  }
-
-  // Name badge
-  ctx.fillStyle = '#23262b';
-  ctx.font = 'bold 24px "Noto Sans TC", sans-serif';
-  ctx.textAlign = 'center';
-  ctx.fillText(tagged ? style.line : style.name, 128, 294);
-
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
-}
 
 const AIRPLANE_PALETTES = [
   { body: 0x1d4ed8, stripe: 0xffd166, keel: 0x1e3a8a, trim: 0x0f172a }, // Cobalt Blue + Gold
@@ -194,59 +93,53 @@ export class TargetManager {
     this.targets = [];
     this.paperWads = [];
 
-    this._spawnCardboardClassmates();
+    this._spawnClassmates();
     this._spawnPaperAirplanes();
   }
 
-  _spawnCardboardClassmates() {
+  _spawnClassmates() {
     const spots = [
       // Front chalkboard / podium zone
-      { x: -4.2, z: -11.4, baseY: 0.72, swayAmp: 0.55, swaySpeed: 1.15 },
-      { x: 0.0, z: -11.8, baseY: 0.72, swayAmp: 0.75, swaySpeed: 1.0 },
-      { x: 3.4, z: -11.65, baseY: 1.02, swayAmp: 0.35, swaySpeed: 1.35 },
+      { x: -4.2, z: -11.4, baseY: 0, swayAmp: 0.55, swaySpeed: 1.15 },
+      { x: 0.0, z: -11.8, baseY: 0, swayAmp: 0.75, swaySpeed: 1.0 },
+      { x: 3.4, z: -11.65, baseY: 1.05, swayAmp: 0.3, swaySpeed: 1.35 }, // standing on the podium
       // Mid-front desk rows
-      { x: -6.4, z: -7.9, baseY: 0.72, swayAmp: 0.42, swaySpeed: 1.35 },
-      { x: -2.2, z: -5.4, baseY: 0.72, swayAmp: 0.52, swaySpeed: 1.2 },
-      { x: 6.4, z: -7.9, baseY: 0.72, swayAmp: 0.42, swaySpeed: 1.25 },
+      { x: -6.4, z: -7.0, baseY: 0, swayAmp: 0.42, swaySpeed: 1.35 },
+      { x: -2.2, z: -6.6, baseY: 0, swayAmp: 0.52, swaySpeed: 1.2 },
+      { x: 6.4, z: -6.8, baseY: 0, swayAmp: 0.42, swaySpeed: 1.25 },
       // Mid-center & flanks (great for both ranged shots and dog flanking!)
-      { x: 2.2, z: -1.4, baseY: 0.72, swayAmp: 0.55, swaySpeed: 1.1 },
-      { x: -6.4, z: -1.4, baseY: 0.72, swayAmp: 0.45, swaySpeed: 1.4 },
-      // Near-mid desks (quick dog melee test targets & close cover!)
-      { x: -2.2, z: 2.6, baseY: 0.72, swayAmp: 0.38, swaySpeed: 1.3 },
-      { x: 6.4, z: 2.6, baseY: 0.72, swayAmp: 0.4, swaySpeed: 1.2 },
+      { x: 2.2, z: -2.8, baseY: 0, swayAmp: 0.55, swaySpeed: 1.1 },
+      { x: -6.4, z: -2.8, baseY: 0, swayAmp: 0.45, swaySpeed: 1.4 },
+      // Near-mid aisles (quick dog melee test targets & close cover!)
+      { x: -2.2, z: 1.4, baseY: 0, swayAmp: 0.38, swaySpeed: 1.3 },
+      { x: 6.4, z: 1.4, baseY: 0, swayAmp: 0.4, swaySpeed: 1.2 },
     ];
 
     spots.forEach((spot, idx) => {
-      const style = CLASSMATE_STYLES[idx % CLASSMATE_STYLES.length];
-      const normalTex = createCardboardTexture(style, false);
-      const taggedTex = createCardboardTexture(style, true);
+      const style = CLASSMATE_ROSTER[idx % CLASSMATE_ROSTER.length];
+      const model = buildCharacterModel(style.kind, style.variant);
 
       const pivot = new THREE.Group();
       pivot.position.set(spot.x, spot.baseY, spot.z);
+      pivot.rotation.y = 0;
 
-      // Stand base
-      const stand = new THREE.Mesh(
-        new THREE.BoxGeometry(0.45, 0.08, 0.24),
-        new THREE.MeshToonMaterial({ color: 0x8d582e })
-      );
-      pivot.add(stand);
+      // Body pivot: falls over when tagged out
+      const bodyPivot = new THREE.Group();
+      pivot.add(bodyPivot);
+      bodyPivot.add(model.root);
 
-      // Hinged cardboard cutout so it flips flat when tagged out!
-      const boardPivot = new THREE.Group();
-      pivot.add(boardPivot);
-
-      const frontMat = new THREE.MeshLambertMaterial({ map: normalTex });
-      const backMat = new THREE.MeshToonMaterial({ color: 0xc9a273 });
-      const materials = [backMat, backMat, backMat, backMat, frontMat, backMat];
-
-      const cardMesh = new THREE.Mesh(new THREE.BoxGeometry(0.84, 1.08, 0.06), materials);
-      cardMesh.position.y = 0.56;
-      cardMesh.castShadow = true;
-      boardPivot.add(cardMesh);
+      // Invisible hit proxy (generous capsule / box) that raycasts against the whole character
+      const isDog = style.kind === 'dog';
+      const proxyGeo = isDog
+        ? new THREE.BoxGeometry(0.5, 0.7, 0.95)
+        : new THREE.CapsuleGeometry(0.3, model.height - 0.6, 4, 8);
+      const cardMesh = new THREE.Mesh(proxyGeo, new THREE.MeshBasicMaterial({ visible: false }));
+      cardMesh.position.y = isDog ? 0.4 : model.height / 2;
+      bodyPivot.add(cardMesh);
 
       // Chalk-mark glowing outline frame (visible even through chalk smoke!)
       const markOutline = new THREE.Mesh(
-        new THREE.BoxGeometry(0.96, 1.2, 0.1),
+        isDog ? new THREE.BoxGeometry(0.62, 0.85, 1.1) : new THREE.BoxGeometry(0.78, model.height + 0.14, 0.62),
         new THREE.MeshBasicMaterial({
           color: 0xffe66d,
           wireframe: true,
@@ -255,40 +148,41 @@ export class TargetManager {
           opacity: 0.95,
         })
       );
-      markOutline.position.y = 0.56;
+      markOutline.position.y = isDog ? 0.42 : model.height / 2;
       markOutline.renderOrder = 20;
       markOutline.visible = false;
-      boardPivot.add(markOutline);
+      bodyPivot.add(markOutline);
 
-      // Vibe bar floating above head
+      // Vibe bar floating above head (always faces the player along with the pivot yaw)
+      const barY = model.height + 0.3;
       const barBg = new THREE.Mesh(
         new THREE.PlaneGeometry(0.76, 0.1),
         new THREE.MeshBasicMaterial({ color: 0x22262c, side: THREE.DoubleSide })
       );
-      barBg.position.set(0, 1.24, 0.05);
-      boardPivot.add(barBg);
+      barBg.position.set(0, barY, 0);
+      pivot.add(barBg);
 
       const barFill = new THREE.Mesh(
         new THREE.PlaneGeometry(0.7, 0.06),
         new THREE.MeshBasicMaterial({ color: 0x52b788, side: THREE.DoubleSide })
       );
-      barFill.position.set(0, 1.24, 0.06);
-      boardPivot.add(barFill);
+      barFill.position.set(0, barY, 0.01);
+      pivot.add(barFill);
 
       this.scene.add(pivot);
 
       const targetObj = {
         id: `classmate-${idx}`,
-        kind: 'cardboard',
+        kind: 'character',
+        charKind: style.kind,
         name: style.name,
         tagOutLine: style.line,
-        isChalkyTarget: Boolean(style.isChalkyTarget),
+        isChalkyTarget: style.kind === 'chalky',
         pivot,
-        boardPivot,
+        bodyPivot,
+        boardPivot: bodyPivot,
+        model,
         cardMesh,
-        frontMat,
-        normalTex,
-        taggedTex,
         markOutline,
         barFill,
         baseX: spot.x,
@@ -296,10 +190,15 @@ export class TargetManager {
         baseZ: spot.z,
         swayAmp: spot.swayAmp,
         swaySpeed: spot.swaySpeed,
+        swayClock: idx * 1.7,
+        walkAmt: 0,
+        throwAnim: 0,
+        pendingThrow: false,
+        flashOn: false,
         phase: idx * 1.15,
         maxVibe: 100,
         vibe: 100,
-        hitRadius: 0.58,
+        hitRadius: model.hitRadius,
         downTimer: 0,
         markTimer: 0,
         flashTimer: 0,
@@ -310,6 +209,7 @@ export class TargetManager {
       this.targets.push(targetObj);
     });
   }
+
 
   _spawnPaperAirplanes() {
     [
@@ -362,10 +262,9 @@ export class TargetManager {
 
   getWorldCenter(target) {
     const pos = new THREE.Vector3();
-    if (target.kind === 'cardboard') {
-      target.cardMesh.getWorldPosition(pos);
-    } else {
-      target.pivot.getWorldPosition(pos);
+    target.pivot.getWorldPosition(pos);
+    if (target.kind === 'character') {
+      pos.y += target.model.centerY;
     }
     return pos;
   }
@@ -374,7 +273,7 @@ export class TargetManager {
     const meshes = [];
     for (const t of this.targets) {
       if (t.downTimer > 0) continue;
-      if (t.kind === 'cardboard') {
+      if (t.kind === 'character') {
         meshes.push(t.cardMesh);
       } else {
         meshes.push(...t.pivot.children.filter((c) => c !== t.markOutline));
@@ -406,7 +305,7 @@ export class TargetManager {
       this.markTarget(target, options.markDuration);
     }
 
-    if (target.kind === 'cardboard') {
+    if (target.kind === 'character') {
       const ratio = target.vibe / target.maxVibe;
       target.barFill.scale.x = Math.max(0.001, ratio);
       target.barFill.position.x = -(1 - ratio) * 0.35;
@@ -415,9 +314,8 @@ export class TargetManager {
 
     if (target.vibe <= 0) {
       target.downTimer = target.kind === 'airplane' ? 4.0 : 4.2;
-      if (target.kind === 'cardboard') {
-        target.frontMat.map = target.taggedTex;
-        target.frontMat.needsUpdate = true;
+      if (target.kind === 'character') {
+        setCharacterTagged(target.model, true);
       }
       const baseTagPts = Math.max(10, target.points + (options.tagOutBonus || 0));
       const pts = Math.max(1, Math.round(baseTagPts * denyMult));
@@ -489,14 +387,14 @@ export class TargetManager {
   }
 
   /**
-   * Prompts the nearest upright cardboard classmate to fire a playful mock shot
+   * Prompts the nearest upright classmate character to fire a playful mock shot
    * so players testing Catch/Shield/Barrier in solo prototype immediately get a shot to intercept!
    */
   triggerPromptShot(playerPos) {
     let best = null;
     let bestDist = Infinity;
     for (const t of this.targets) {
-      if (t.kind !== 'cardboard' || t.downTimer > 0) continue;
+      if (t.kind !== 'character' || t.downTimer > 0 || t.throwAnim > 0) continue;
       const pos = this.getWorldCenter(t);
       const d = pos.distanceTo(playerPos);
       if (d > 2.2 && d < bestDist) {
@@ -504,11 +402,18 @@ export class TargetManager {
         best = t;
       }
     }
-    if (best) {
-      const startPos = this.getWorldCenter(best);
-      startPos.y += 0.28;
-      this._spawnPaperWad(startPos, playerPos);
-    }
+    if (best) this._startThrow(best);
+  }
+
+  _startThrow(t) {
+    t.throwAnim = THROW_DURATION;
+    t.pendingThrow = true;
+  }
+
+  _handWorldPos(t) {
+    const pos = new THREE.Vector3();
+    t.model.rig.hand.getWorldPosition(pos);
+    return pos;
   }
 
   update(
@@ -532,35 +437,80 @@ export class TargetManager {
         t.flashTimer -= dt;
       }
 
-      if (t.kind === 'cardboard') {
-        if (t.downTimer > 0) {
+      if (t.kind === 'character') {
+        const m = t.model;
+        const isDown = t.downTimer > 0;
+
+        if (isDown) {
           t.downTimer -= dt;
-          t.boardPivot.rotation.x = THREE.MathUtils.lerp(t.boardPivot.rotation.x, -Math.PI / 2.1, dt * 10);
+          t.pendingThrow = false;
+          t.throwAnim = 0;
           if (t.downTimer <= 0) {
             t.vibe = t.maxVibe;
-            t.frontMat.map = t.normalTex;
-            t.frontMat.needsUpdate = true;
+            setCharacterTagged(m, false);
             t.barFill.scale.x = 1;
             t.barFill.position.x = 0;
             t.barFill.material.color.setHex(0x52b788);
           }
         } else {
-          const recoilTilt = t.flashTimer > 0 ? -0.26 : 0;
-          t.boardPivot.rotation.x = THREE.MathUtils.lerp(t.boardPivot.rotation.x, recoilTilt, dt * 12);
-          t.pivot.position.x = t.baseX + Math.sin(elapsed * t.swaySpeed + t.phase) * t.swayAmp;
-          const peekY = Math.sin(elapsed * 0.9 + t.phase * 1.7) * 0.14;
-          t.pivot.position.y = t.baseY + peekY;
+          // 來回踱步（只在站立時累積時間，倒下再起身不會瞬移）
+          t.swayClock += dt;
+          const ang = t.swayClock * t.swaySpeed + t.phase;
+          t.pivot.position.x = t.baseX + Math.sin(ang) * t.swayAmp;
+          const vx = Math.abs(Math.cos(ang) * t.swaySpeed * t.swayAmp);
 
-          if (isPlaying) {
+          // 轉身面向玩家
+          const want = Math.atan2(playerPos.x - t.pivot.position.x, playerPos.z - t.pivot.position.z);
+          let diff = want - t.pivot.rotation.y;
+          diff = Math.atan2(Math.sin(diff), Math.cos(diff));
+          t.pivot.rotation.y += diff * (1 - Math.exp(-dt * 6));
+
+          const walkTarget = t.throwAnim > 0 ? 0 : Math.min(1, vx / 0.7);
+          t.walkAmt += (walkTarget - t.walkAmt) * (1 - Math.exp(-dt * 8));
+
+          if (isPlaying && t.throwAnim <= 0) {
             t.throwCooldown -= dt;
             if (t.throwCooldown <= 0) {
               t.throwCooldown = 7.5 + Math.random() * 6.5;
-              const startPos = this.getWorldCenter(t);
-              startPos.y += 0.25;
-              this._spawnPaperWad(startPos, playerPos);
+              this._startThrow(t);
             }
           }
         }
+
+        // 投擲動作：出手瞬間才生成紙團／橡皮筋
+        if (t.throwAnim > 0) {
+          t.throwAnim -= dt;
+          if (t.pendingThrow && t.throwAnim <= THROW_DURATION * 0.3) {
+            t.pendingThrow = false;
+            this._spawnPaperWad(this._handWorldPos(t), playerPos);
+          }
+        }
+        const throwP = t.throwAnim > 0 ? 1 - t.throwAnim / THROW_DURATION : -1;
+
+        // 倒下／起身
+        const kFall = 1 - Math.exp(-dt * 9);
+        const body = t.bodyPivot;
+        const axis = m.fallAxis;
+        const other = axis === 'x' ? 'z' : 'x';
+        body.rotation[axis] += ((isDown ? m.fallAngle : 0) - body.rotation[axis]) * kFall;
+        body.rotation[other] += (0 - body.rotation[other]) * kFall;
+        body.position.y += ((isDown ? m.downLift : 0) - body.position.y) * kFall;
+
+        const flashOn = t.flashTimer > 0;
+        if (flashOn !== t.flashOn) {
+          t.flashOn = flashOn;
+          setCharacterFlash(m, flashOn);
+        }
+
+        poseCharacter(m, {
+          dt,
+          time: elapsed,
+          phase: t.phase,
+          walk: t.walkAmt,
+          throwP,
+          flinch: Math.min(1, Math.max(0, t.flashTimer) / 0.16),
+          down: isDown,
+        });
       } else {
         if (t.downTimer > 0) {
           t.downTimer -= dt;

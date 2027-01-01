@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="zh-Hant">
+  <head>
+    <meta charset="UTF-8" />
+    <title>角色模型預覽</title>
+    <style>
+      html, body { margin: 0; height: 100%; background: #f6e7c8; font-family: sans-serif; }
+      canvas { display: block; }
+      #hud { position: fixed; top: 8px; left: 8px; background: rgba(255,255,255,.85); padding: 6px 10px; border-radius: 8px; font-size: 13px; }
+    </style>
+  </head>
+  <body>
+    <div id="hud">模型預覽 ?state=idle|walk|throw|flinch|down&amp;variant=0|1|2</div>
+    <script type="module">
+      import * as THREE from 'three';
+      import { buildCharacterModel, poseCharacter, setCharacterTagged, setCharacterFlash, CHARACTER_KINDS } from './src/models.js';
+
+      const q = new URLSearchParams(location.search);
+      const state = q.get('state') || 'idle';
+      const variant = Number(q.get('variant') || 0);
+
+      const renderer = new THREE.WebGLRenderer({ antialias: true });
+      renderer.setSize(innerWidth, innerHeight);
+      renderer.shadowMap.enabled = true;
+      document.body.appendChild(renderer.domElement);
+      const scene = new THREE.Scene();
+      scene.background = new THREE.Color('#f6e7c8');
+      scene.add(new THREE.HemisphereLight(0xffffff, 0xc9a273, 1.6));
+      const sun = new THREE.DirectionalLight(0xfff1d0, 2.2);
+      sun.position.set(3, 5, 4);
+      sun.castShadow = true;
+      scene.add(sun);
+      const floor = new THREE.Mesh(new THREE.PlaneGeometry(20, 10), new THREE.MeshLambertMaterial({ color: '#d9b382' }));
+      floor.rotation.x = -Math.PI / 2;
+      floor.receiveShadow = true;
+      scene.add(floor);
+
+      const camera = new THREE.PerspectiveCamera(35, innerWidth / innerHeight, 0.1, 50);
+      camera.position.set(0, 1.2, 6.2);
+      camera.lookAt(0, 0.7, 0);
+
+      const models = CHARACTER_KINDS.map((k, i) => {
+        const m = buildCharacterModel(k, variant);
+        const pivot = new THREE.Group();
+        pivot.position.set((i - 1.5) * 1.6, 0, 0);
+        pivot.rotation.y = Number(q.get('yaw') || 0.35) * (i % 2 ? -1 : 1);
+        const body = new THREE.Group();
+        body.add(m.root);
+        pivot.add(body);
+        scene.add(pivot);
+        if (state === 'down') setCharacterTagged(m, true);
+        if (state === 'flinch') setCharacterFlash(m, true);
+        return { m, body };
+      });
+
+      const clock = new THREE.Clock();
+      let t = 0;
+      function tick() {
+        const dt = Math.min(clock.getDelta(), 0.05);
+        t += dt;
+        models.forEach(({ m, body }, i) => {
+          const down = state === 'down';
+          const tp = state === 'throw' ? (t * 1.4 + i * 0.1) % 1.6 / 0.6 : -1;
+          poseCharacter(m, {
+            dt, time: t, phase: i, walk: state === 'walk' ? 1 : 0,
+            throwP: tp > 1 ? -1 : tp, flinch: state === 'flinch' ? 1 : 0, down,
+          });
+          const axis = m.fallAxis;
+          body.rotation[axis] += ((down ? m.fallAngle : 0) - body.rotation[axis]) * 0.2;
+          body.position.y += ((down ? m.downLift : 0) - body.position.y) * 0.2;
+        });
+        renderer.render(scene, camera);
+        requestAnimationFrame(tick);
+      }
+      tick();
+      window.__ready = true;
+    </script>
+  </body>
+</html>
