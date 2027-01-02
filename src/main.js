@@ -238,11 +238,12 @@ const remotePlayers = new RemotePlayerManager(scene, targetManager);
 
 let savedRoom = 'PUBLIC';
 let savedName = `同學${Math.floor(100 + Math.random() * 900)}`;
+const urlRoom = new URLSearchParams(location.search).get('room');
 try {
-  savedRoom = sanitizeRoomCode(localStorage.getItem('recess_mp_room') || 'PUBLIC');
+  savedRoom = sanitizeRoomCode(urlRoom || localStorage.getItem('recess_mp_room') || 'PUBLIC');
   savedName = sanitizeNickname(localStorage.getItem('recess_mp_name') || savedName);
 } catch (_) {
-  // Ignore storage errors
+  if (urlRoom) savedRoom = sanitizeRoomCode(urlRoom);
 }
 if (mpRoomInput) mpRoomInput.value = savedRoom;
 if (mpNicknameInput) mpNicknameInput.value = savedName;
@@ -254,12 +255,11 @@ function updateMultiplayerStatusUI(info) {
   if (hudRoomLabel) hudRoomLabel.textContent = info.room === 'PUBLIC' ? '教室在線' : `房 ${info.room}`;
   if (!mpStatusBadge) return;
   if (info.status === 'connected') {
-    const roleTag = info.isHost ? '（房主）' : '';
-    mpStatusBadge.textContent = `🟢 教室 ${info.room}${roleTag}・${total} 人在線`;
+    mpStatusBadge.textContent = `🟢 教室 ${info.room}・${total} 人在線`;
   } else if (info.status === 'connecting') {
     mpStatusBadge.textContent = `🟡 連線教室 ${info.room} 中…`;
   } else if (info.status === 'error') {
-    mpStatusBadge.textContent = `⚪ 連線異常，重試中（可單機遊玩）`;
+    mpStatusBadge.textContent = `⚪ 切換節點重連中（可單機遊玩）`;
   } else {
     mpStatusBadge.textContent = `⚪ 離線模式`;
   }
