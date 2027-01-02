@@ -306,6 +306,16 @@ export class WeaponSystem {
           if (target.isRemotePlayer) {
             sound.playCradleReflect();
             this._spawnImpactParticles(worldPos, 0xffd166, 9, 3.0, 0.36);
+            if (this.cb.onRemotePlayerHit && (!target.lastReflectAt || now - target.lastReflectAt > 0.16)) {
+              target.lastReflectAt = now;
+              this.cb.onRemotePlayerHit(target, {
+                damage,
+                guardedByCradle: true,
+                shotLabel: scoreOpts.shotLabel || comicWord || '攻擊',
+                attackerPos: (attackerPos || this.camera.position).toArray(),
+                hitPos: worldPos.toArray(),
+              });
+            }
           } else if (!target.lastReflectAt || now - target.lastReflectAt > 0.45) {
             target.lastReflectAt = now;
             this._spawnEnemyReflectedShot(target, worldPos);
@@ -555,9 +565,10 @@ export class WeaponSystem {
     return (this.kaiRulerBurstTimer || 0) > 0 || (this.kaiUltLockTimer || 0) > 0;
   }
 
-  spawnReflectedShot(startPos, shotLabel = '紙團') {
+  spawnReflectedShot(startPos, shotLabel = '紙團', team = 'player', ownerId = 'player-kai', customVel = null) {
     const dir = this._getAimDir();
     const spawnPos = startPos ? startPos.clone() : this.viewmodels.getMuzzleWorldPos(this.camera);
+    const vel = customVel ? customVel.clone() : dir.multiplyScalar(25);
 
     const mesh = new THREE.Mesh(
       new THREE.TorusGeometry(0.095, 0.025, 10, 18),
@@ -571,9 +582,11 @@ export class WeaponSystem {
 
     this.projectiles.push({
       kind: 'reflected',
+      team,
+      ownerId,
       mesh,
       pos: spawnPos.clone(),
-      vel: dir.multiplyScalar(25),
+      vel,
       gravity: 3.2,
       damage: 65,
       hitScore: 48,
@@ -586,7 +599,17 @@ export class WeaponSystem {
       comic: `反彈${shotLabel}！`,
       color: '#ffd166',
       colorHex: 0xffd166,
+      shotLabel: `反彈${shotLabel}`,
     });
+
+    if (team === 'player' && this.cb.onLocalFx) {
+      this.cb.onLocalFx({
+        kind: 'reflected',
+        start: spawnPos.toArray(),
+        vel: vel.toArray(),
+        shotLabel,
+      });
+    }
   }
 
   castKaiUlt() {
@@ -696,7 +719,7 @@ export class WeaponSystem {
   _markTargetsInSmoke(center, radius, markDuration = 7.5, damage = 0, comicWord = '板擦標記！') {
     let markedCount = 0;
     for (const t of this.targets.targets) {
-      if (t.downTimer > 0) continue;
+      if (!this.targets.isTargetActive(t)) continue;
       const tPos = this.targets.getWorldCenter(t);
       const horizDist = Math.hypot(tPos.x - center.x, tPos.z - center.z);
       if (horizDist <= radius + 0.95 && Math.abs(tPos.y - center.y) <= radius + 1.5) {
@@ -1110,7 +1133,7 @@ export class WeaponSystem {
     const maxHitDist = barrierHits.length > 0 ? barrierHits[0].distance : 30;
     const beamRay = new THREE.Ray(this.camera.position.clone(), dir);
     for (const t of this.targets.targets) {
-      if (t.downTimer > 0) continue;
+      if (!this.targets.isTargetActive(t)) continue;
       const tPos = this.targets.getWorldCenter(t);
       const along = tPos.clone().sub(this.camera.position).dot(dir);
       if (along < 0 || along > maxHitDist) continue;
@@ -1149,7 +1172,7 @@ export class WeaponSystem {
     const lickLines = ['舔！好癢啦！', '不要舔臉！', '口水攻擊！', '哈哈好癢！'];
 
     for (const t of this.targets.targets) {
-      if (t.downTimer > 0) continue;
+      if (!this.targets.isTargetActive(t)) continue;
       const tPos = this.targets.getWorldCenter(t);
       const toTarget = tPos.clone().sub(origin);
       const dist = toTarget.length();
@@ -1195,7 +1218,7 @@ export class WeaponSystem {
     let hitAny = false;
     let blockedByBarrier = false;
     for (const t of this.targets.targets) {
-      if (t.downTimer > 0) continue;
+      if (!this.targets.isTargetActive(t)) continue;
       const tPos = this.targets.getWorldCenter(t);
       const toTarget = tPos.clone().sub(origin);
       const dist = toTarget.length();
@@ -1239,7 +1262,7 @@ export class WeaponSystem {
     let hitCount = 0;
     const damage = 24;
     for (const t of this.targets.targets) {
-      if (t.downTimer > 0) continue;
+      if (!this.targets.isTargetActive(t)) continue;
       const tPos = this.targets.getWorldCenter(t);
       const horizDist = Math.hypot(tPos.x - landPos.x, tPos.z - landPos.z);
       if (horizDist < 2.15 && Math.abs(tPos.y - landPos.y) < 2.4) {
@@ -1256,7 +1279,7 @@ export class WeaponSystem {
 
   _pickDogStormTarget(storm) {
     const candidates = this.targets.targets.filter((t) => {
-      if (t.downTimer > 0 || t.kind !== 'character') return false;
+      if (!this.targets.isTargetActive(t) || t.kind !== 'character') return false;
       const p = this.targets.getWorldCenter(t);
       return Math.hypot(p.x - storm.center.x, p.z - storm.center.z) <= storm.radius - 0.35;
     });
@@ -1681,7 +1704,7 @@ export class WeaponSystem {
 
     if (!dealDamage) return;
     for (const t of this.targets.targets) {
-      if (t.downTimer > 0) continue;
+      if (!this.targets.isTargetActive(t)) continue;
       const tPos = this.targets.getWorldCenter(t);
       const dist = tPos.distanceTo(pos);
       if (dist <= splashRadius) {
@@ -1855,7 +1878,7 @@ export class WeaponSystem {
 
         // Actual 3D dog model collision damage (blocked by enemy defense skills & directional Kai Cradle!)
         for (const t of this.targets.targets) {
-          if (t.downTimer > 0) continue;
+          if (!this.targets.isTargetActive(t)) continue;
           const tPos = this.targets.getWorldCenter(t);
           const horizDist = Math.hypot(tPos.x - s.pos.x, tPos.z - s.pos.z);
           if (horizDist < t.hitRadius + 0.52 && Math.abs(tPos.y - 0.6) < 1.8) {
@@ -1974,9 +1997,37 @@ export class WeaponSystem {
           this._notifyEnemyHitPlayer('bonk', p.pos.clone(), shotLabel);
           consumed = true;
         }
+      } else if (!consumed && p.team === 'remote-fx' && !p.bouncedByPlayer) {
+        const playerHitPos = this.getPlayerHitPosition();
+        const distToPlayer = p.pos.distanceTo(playerHitPos);
+        const shotLabel = p.shotLabel || '投射物';
+        if (this.isPointInKaiCradleFront(p.pos) && distToPlayer < 2.65) {
+          this._notifyEnemyHitPlayer('reflected', p.pos.clone(), shotLabel);
+          consumed = true;
+        } else if (this.isShieldActive() && distToPlayer < 1.35) {
+          p.bouncedByPlayer = true;
+          p.vel.multiplyScalar(-1.6);
+          p.vel.y = Math.abs(p.vel.y) + 2.5;
+          sound.playShieldBounce();
+          this._spawnImpactParticles(p.pos, 0x5cc8ff, 8, 3.0, 0.36);
+        } else if (p.kind !== 'megaball') {
+          for (const t of this.targets.targets) {
+            if (!this.targets.isTargetActive(t) || t.id === shooterOwner) continue;
+            const tPos = this.targets.getWorldCenter(t);
+            if (p.pos.distanceTo(tPos) < t.hitRadius + 0.12) {
+              if (p.kind === 'eraser') {
+                this._detonateEraser(p.pos, null, shooterOwner);
+              } else {
+                this._spawnImpactParticles(p.pos, p.colorHex ?? 0xffb703, 7, 2.6, 0.36);
+              }
+              consumed = true;
+              break;
+            }
+          }
+        }
       } else if (!consumed && p.team !== 'enemy' && p.team !== 'remote-fx') {
         for (const t of this.targets.targets) {
-          if (t.downTimer > 0) continue;
+          if (!this.targets.isTargetActive(t)) continue;
           const tPos = this.targets.getWorldCenter(t);
           const radius = t.hitRadius + (p.kind === 'megaball' ? 0.35 : 0.12);
           if (p.pos.distanceTo(tPos) < radius) {
@@ -2333,6 +2384,12 @@ export class WeaponSystem {
       sound.playDogPounceLaunch();
       this._spawnRingWave(pos, 0xffd166, 2.2, 0.36);
       this._spawnImpactParticles(pos, 0xf2b450, 9, 2.8, 0.38);
+    } else if (msg.kind === 'reflected') {
+      const start = vec(msg.start);
+      const vel = vec(msg.vel);
+      if (!start || !vel) return;
+      sound.playCradleReflect();
+      this.spawnReflectedShot(start, msg.shotLabel || '投射物', 'remote-fx', ownerId, vel);
     } else if (msg.kind === 'dog_pounce') {
       const pos = vec(msg.pos);
       if (!pos) return;

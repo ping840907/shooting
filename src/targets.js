@@ -226,6 +226,7 @@ export class TargetManager {
     this.weaponSystem = null;
     this.targets = [];
     this.onGuardBlock = null;
+    this.npcsEnabled = true;
 
     this._spawnClassmates();
     this._spawnPaperAirplanes();
@@ -233,6 +234,30 @@ export class TargetManager {
 
   setWeaponSystem(weaponSystem) {
     this.weaponSystem = weaponSystem;
+  }
+
+  isTargetActive(t) {
+    if (!t || t.downTimer > 0) return false;
+    if (!t.isRemotePlayer && !this.npcsEnabled) return false;
+    return true;
+  }
+
+  setNpcEnabled(enabled) {
+    this.npcsEnabled = Boolean(enabled);
+    for (const t of this.targets) {
+      if (t.isRemotePlayer) continue;
+      t.pivot.visible = this.npcsEnabled;
+      if (!this.npcsEnabled) {
+        t.action = null;
+        t.guardKind = null;
+        t.guardTimer = 0;
+        t.silenceTimer = 0;
+        t.markTimer = 0;
+        if (t.guardMesh) t.guardMesh.visible = false;
+        if (t.silenceMesh) t.silenceMesh.visible = false;
+        if (t.markOutline) t.markOutline.visible = false;
+      }
+    }
   }
 
   _spawnClassmates() {
@@ -432,7 +457,7 @@ export class TargetManager {
   getRaycastMeshes() {
     const meshes = [];
     for (const t of this.targets) {
-      if (t.downTimer > 0) continue;
+      if (!this.isTargetActive(t)) continue;
       if (t.kind === 'character') {
         meshes.push(t.cardMesh);
       } else {
@@ -443,18 +468,19 @@ export class TargetManager {
   }
 
   markTarget(target, duration = 7.5) {
+    if (!this.isTargetActive(target)) return;
     target.markTimer = Math.max(target.markTimer, duration);
     target.markOutline.visible = true;
   }
 
   markAll(duration = 8.5) {
     for (const t of this.targets) {
-      if (t.downTimer <= 0) this.markTarget(t, duration);
+      if (this.isTargetActive(t)) this.markTarget(t, duration);
     }
   }
 
   applyHit(target, amount, options = {}) {
-    if (target.downTimer > 0) return { hit: false, taggedOut: false };
+    if (!this.isTargetActive(target)) return { hit: false, taggedOut: false };
 
     // 標靶角色正在使用防禦技能：翻花繩（僅正面）／空氣盾 → 攻擊無效
     if (target.guardTimer > 0) {
@@ -664,10 +690,11 @@ export class TargetManager {
    * so players testing Catch/Shield/Barrier/Cradle in solo prototype immediately get a shot to intercept!
    */
   triggerPromptShot(playerPos) {
+    if (!this.npcsEnabled) return;
     let best = null;
     let bestDist = Infinity;
     for (const t of this.targets) {
-      if (t.kind !== 'character' || t.charKind === 'dog' || t.downTimer > 0 || t.action) continue;
+      if (t.isRemotePlayer || t.kind !== 'character' || t.charKind === 'dog' || t.downTimer > 0 || t.action) continue;
       const pos = this.getWorldCenter(t);
       const d = pos.distanceTo(playerPos);
       if (d > 2.2 && d < bestDist) {
@@ -699,6 +726,7 @@ export class TargetManager {
     colliders = [],
     checkBarrierHit = null
   ) {
+    if (!this.npcsEnabled) return;
     for (const t of this.targets) {
       if (t.isRemotePlayer) continue;
       if (t.markTimer > 0) {

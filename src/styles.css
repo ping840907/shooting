@@ -534,6 +534,24 @@ body {
   font-size: 0.76rem;
 }
 
+.mp-npc-toggle {
+  cursor: pointer;
+  user-select: none;
+  padding: 3px 8px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.72);
+  border: 1.5px solid rgba(34, 38, 44, 0.25);
+  color: var(--ink);
+}
+
+.mp-npc-toggle input[type="checkbox"] {
+  width: 15px;
+  height: 15px;
+  margin: 0;
+  accent-color: var(--chalkboard);
+  cursor: pointer;
+}
+
 .online-value {
   color: #5de0c0;
 }

@@ -42,6 +42,7 @@ export class MultiplayerClient {
 
     this.client = null;
     this.peerLastSeen = new Map(); // peerId -> timestamp (ms)
+    this.roomConfig = { npcs: true, ts: 0 };
     this._lastLocalState = null;
     this._destroyed = false;
     this._retryTimer = null;
@@ -75,6 +76,7 @@ export class MultiplayerClient {
       totalOnline: this.status === 'connected' ? this.peerLastSeen.size + 1 : 1,
       playerId: this.selfId,
       name: this.name,
+      npcs: this.roomConfig.npcs,
     };
   }
 
@@ -82,6 +84,16 @@ export class MultiplayerClient {
     this.name = sanitizeNickname(rawName);
     if (this._lastLocalState) {
       this._lastLocalState.name = this.name;
+    }
+  }
+
+  setRoomConfig(npcs, broadcast = true) {
+    this.roomConfig = { npcs: Boolean(npcs), ts: broadcast ? Date.now() : 0 };
+    if (broadcast && this.client && this.client.connected) {
+      this.client.publish(
+        `${this._roomBase()}/config`,
+        JSON.stringify({ type: 'room_cfg', from: this.selfId, npcs: this.roomConfig.npcs, ts: this.roomConfig.ts })
+      );
     }
   }
 
@@ -93,9 +105,17 @@ export class MultiplayerClient {
     this._connectCurrentBroker(this._generation);
   }
 
-  switchRoom(roomCode) {
+  switchRoom(roomCode, npcs = null) {
     const next = sanitizeRoomCode(roomCode);
-    if (next === this.room && this.status === 'connected') return;
+    if (typeof npcs === 'boolean') {
+      this.roomConfig = { npcs, ts: Date.now() };
+    } else {
+      this.roomConfig = { npcs: this.roomConfig.npcs, ts: 0 };
+    }
+    if (next === this.room && this.status === 'connected') {
+      if (typeof npcs === 'boolean') this.setRoomConfig(npcs, true);
+      return;
+    }
     this.start(next);
   }
 
@@ -229,10 +249,23 @@ export class MultiplayerClient {
 
   _sendPresence() {
     if (!this.client || !this.client.connected) return;
-    this.client.publish(
-      `${this._roomBase()}/presence`,
-      JSON.stringify({ type: 'hello', from: this.selfId, name: this.name })
-    );
+    const payload = { type: 'hello', from: this.selfId, name: this.name };
+    if (this.roomConfig.ts > 0) {
+      payload.roomConfig = this.roomConfig;
+    }
+    this.client.publish(`${this._roomBase()}/presence`, JSON.stringify(payload));
+  }
+
+  _applyIncomingRoomConfig(cfg) {
+    if (!cfg || typeof cfg.npcs !== 'boolean') return;
+    const ts = Number(cfg.ts) || 0;
+    if (ts > this.roomConfig.ts) {
+      const changed = cfg.npcs !== this.roomConfig.npcs;
+      this.roomConfig = { npcs: cfg.npcs, ts };
+      if (changed) {
+        this.cb.onRoomConfig?.(this.roomConfig);
+      }
+    }
   }
 
   _handlePayload(payloadStr) {
@@ -246,7 +279,13 @@ export class MultiplayerClient {
     const from = msg.from;
     if (!from || from === this.selfId) return;
 
+    if (msg.type === 'room_cfg') {
+      this._applyIncomingRoomConfig(msg);
+      return;
+    }
+
     if (msg.type === 'hello') {
+      if (msg.roomConfig) this._applyIncomingRoomConfig(msg.roomConfig);
       const wasNew = !this.peerLastSeen.has(from);
       this.peerLastSeen.set(from, Date.now());
       if (wasNew) {

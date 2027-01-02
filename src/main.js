@@ -29,6 +29,7 @@ const hudRoomLabel = document.getElementById('hud-room-label');
 const mpStatusBadge = document.getElementById('mp-status-badge');
 const mpNicknameInput = document.getElementById('mp-nickname-input');
 const mpRoomInput = document.getElementById('mp-room-input');
+const mpNpcToggle = document.getElementById('mp-npc-toggle');
 const btnMpJoin = document.getElementById('btn-mp-join');
 const passiveLabel = document.getElementById('passive-label');
 const passiveBarFill = document.getElementById('passive-bar-fill');
@@ -221,14 +222,26 @@ function spawnComicPop(text, worldPos, bgColor = '#ffd166', scale = 1.0) {
 // ==================== TARGETS & WEAPONS ====================
 let weapons = null;
 
+let lastCradleReflectAt = -9;
+function triggerKaiCradleReflect(worldPos, shotLabel = '投射物', attackerName = '') {
+  const now = performance.now() / 1000;
+  if (now - lastCradleReflectAt < 0.16) return false;
+  lastCradleReflectAt = now;
+  sound.playCradleReflect();
+  viewmodels.triggerCradleSnap();
+  if (weapons) weapons.spawnReflectedShot(worldPos, shotLabel);
+  state.score += 55;
+  hudScore.textContent = String(state.score);
+  const label = attackerName
+    ? `翻花繩彈回${attackerName}的${shotLabel}！+55`
+    : `翻花繩彈回${shotLabel}！+55`;
+  spawnComicPop(label, worldPos, '#ffd166', 1.22);
+  return true;
+}
+
 function handleEnemyHitPlayer(result, worldPos, shotLabel = '投射物') {
   if (result === 'reflected') {
-    sound.playCradleReflect();
-    viewmodels.triggerCradleSnap();
-    if (weapons) weapons.spawnReflectedShot(worldPos, shotLabel);
-    state.score += 55;
-    hudScore.textContent = String(state.score);
-    spawnComicPop(`翻花繩彈回${shotLabel}！+55`, worldPos, '#ffd166', 1.22);
+    triggerKaiCradleReflect(worldPos, shotLabel);
   } else if (result === 'silenced') {
     state.silenceTimer = Math.max(state.silenceTimer, 2.2);
     interruptPrimary();
@@ -256,15 +269,28 @@ const remotePlayers = new RemotePlayerManager(scene, targetManager);
 
 let savedRoom = 'PUBLIC';
 let savedName = `同學${Math.floor(100 + Math.random() * 900)}`;
-const urlRoom = new URLSearchParams(location.search).get('room');
+let savedNpcs = true;
+const urlParams = new URLSearchParams(location.search);
+const urlRoom = urlParams.get('room');
+const urlNpcs = urlParams.get('npcs');
 try {
   savedRoom = sanitizeRoomCode(urlRoom || localStorage.getItem('recess_mp_room') || 'PUBLIC');
   savedName = sanitizeNickname(localStorage.getItem('recess_mp_name') || savedName);
+  if (urlNpcs === '0' || urlNpcs === 'false') {
+    savedNpcs = false;
+  } else if (urlNpcs === '1' || urlNpcs === 'true') {
+    savedNpcs = true;
+  } else {
+    savedNpcs = localStorage.getItem('recess_mp_npcs') !== '0';
+  }
 } catch (_) {
   if (urlRoom) savedRoom = sanitizeRoomCode(urlRoom);
+  if (urlNpcs === '0' || urlNpcs === 'false') savedNpcs = false;
 }
 if (mpRoomInput) mpRoomInput.value = savedRoom;
 if (mpNicknameInput) mpNicknameInput.value = savedName;
+if (mpNpcToggle) mpNpcToggle.checked = savedNpcs;
+targetManager.setNpcEnabled(savedNpcs);
 
 function updateMultiplayerStatusUI(info) {
   if (!info) return;
@@ -288,15 +314,17 @@ function handleRemoteHitReceived(msg) {
   const attackerPos = Array.isArray(msg.attackerPos) && msg.attackerPos.length === 3
     ? new THREE.Vector3(msg.attackerPos[0], msg.attackerPos[1], msg.attackerPos[2])
     : null;
+  const hitPos = Array.isArray(msg.hitPos) && msg.hitPos.length === 3
+    ? new THREE.Vector3(msg.hitPos[0], msg.hitPos[1], msg.hitPos[2])
+    : null;
   const fromName = msg.fromName || '同學';
   const shotLabel = msg.shotLabel || '攻擊';
 
   if (attackerPos && weapons && weapons.isPointInKaiCradleFront(attackerPos)) {
-    sound.playCradleReflect();
-    viewmodels.triggerCradleSnap();
-    spawnComicPop(`翻花繩擋下${fromName}的${shotLabel}！`, null, '#ffd166', 1.15);
+    triggerKaiCradleReflect(hitPos, shotLabel, fromName);
     return;
   }
+  if (msg.guardedByCradle) return;
   if (weapons && weapons.isShieldActive()) {
     sound.playShieldBounce();
     spawnComicPop(`防護罩擋下${fromName}的${shotLabel}！`, null, '#5cc8ff', 1.12);
@@ -339,8 +367,17 @@ const multiplayer = new MultiplayerClient({
     remotePlayers.removePlayer(peerId);
   },
   onHit: handleRemoteHitReceived,
+  onRoomConfig: (cfg) => {
+    const enabled = Boolean(cfg.npcs);
+    targetManager.setNpcEnabled(enabled);
+    if (mpNpcToggle) mpNpcToggle.checked = enabled;
+    if (state.mode === 'playing') {
+      spawnComicPop(enabled ? '🎯 房間已開啟標靶 NPC' : '🎯 房間已關閉標靶 NPC', null, '#e5f6f2', 0.95);
+    }
+  },
 });
 multiplayer.setName(savedName);
+multiplayer.setRoomConfig(savedNpcs, false);
 multiplayer.start(savedRoom);
 
 if (import.meta.env.DEV) {
@@ -1125,18 +1162,34 @@ if (mpNicknameInput) {
   });
 }
 
+if (mpNpcToggle) {
+  mpNpcToggle.addEventListener('change', () => {
+    const enabled = mpNpcToggle.checked;
+    targetManager.setNpcEnabled(enabled);
+    multiplayer.setRoomConfig(enabled, true);
+    try {
+      localStorage.setItem('recess_mp_npcs', enabled ? '1' : '0');
+    } catch (_) {
+      // Ignore storage errors
+    }
+  });
+}
+
 if (btnMpJoin) {
   btnMpJoin.addEventListener('click', () => {
     const cleanName = sanitizeNickname(mpNicknameInput ? mpNicknameInput.value : savedName);
     const cleanRoom = sanitizeRoomCode(mpRoomInput ? mpRoomInput.value : 'PUBLIC');
+    const npcsEnabled = mpNpcToggle ? mpNpcToggle.checked : true;
     if (mpNicknameInput) mpNicknameInput.value = cleanName;
     if (mpRoomInput) mpRoomInput.value = cleanRoom;
+    targetManager.setNpcEnabled(npcsEnabled);
     multiplayer.setName(cleanName);
     remotePlayers.clearAll();
-    multiplayer.switchRoom(cleanRoom);
+    multiplayer.switchRoom(cleanRoom, npcsEnabled);
     try {
       localStorage.setItem('recess_mp_name', cleanName);
       localStorage.setItem('recess_mp_room', cleanRoom);
+      localStorage.setItem('recess_mp_npcs', npcsEnabled ? '1' : '0');
     } catch (_) {
       // Ignore storage errors
     }
