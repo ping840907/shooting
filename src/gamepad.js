@@ -2,16 +2,16 @@
  * Standard Gamepad API controller (Xbox / DualSense / Switch Pro / Android & iOS Bluetooth gamepads).
  *
  * Mapping (W3C Standard Gamepad):
- *  - Left Stick (axes 0, 1)       : 360° movement
- *  - Right Stick (axes 2, 3)      : 1:1 FPS camera look (radial deadzone + precision curve)
- *  - RT (btn 7)                   : Primary fire / Kai hold-to-charge
- *  - LB / L1 (btn 4) or X (btn 2) : Skill 1 (Q)
- *  - RB / R1 (btn 5) or B (btn 1) : Skill 2 (E)
- *  - LT (btn 6) or Y (btn 3)      : Ultimate (F)
- *  - A / Cross (btn 0)            : Start play on menu; Jump in-game
- *  - D-Pad (btn 12/15/13/14)      : Quick switch character 1/2/3/4 (Kai / Chalky / Bang / Dog)
- *  - R3 (btn 11) / Back (btn 8)   : Recenter camera (R)
- *  - Start / Menu (btn 9)         : Start play from menu / Return to menu while playing
+ *  - Left Stick (axes 0, 1)        : 360° movement (and Dog Storm ring nudge)
+ *  - Right Stick (axes 2, 3)       : 1:1 FPS camera look (radial deadzone + precision curve)
+ *  - RT / R2 (btn 7)               : Primary fire / Kai hold-to-charge
+ *  - LT / L2 (btn 6) or B (btn 1)  : Defense / Movement skill (Kai Cradle / Chalky Barrier / Bang Shield / Dog Pounce)
+ *  - RB / R1 (btn 5) or X (btn 2)  : Attack skill (Kai 5-Finger / Chalky Eraser / Bang Rapid / Dog Tail Whip)
+ *  - Y / Triangle (btn 3)          : Ultimate (F)
+ *  - A / Cross (btn 0)             : Start play on menu; Jump in-game
+ *  - D-Pad (btn 12/15/13/14)       : Quick switch character 1/2/3/4 (Kai / Chalky / Bang / Dog)
+ *  - R3 (btn 11) / Back (btn 8)    : Recenter camera (R)
+ *  - Start / Menu (btn 9)          : Start play from menu / Return to menu while playing
  */
 
 const MOVE_DEADZONE = 0.16;
@@ -45,8 +45,8 @@ export class GamepadController {
 
     this._prev = {
       fire: false,
-      skill1: false,
-      skill2: false,
+      defense: false,
+      attack: false,
       ult: false,
       confirm: false,
       recenter: false,
@@ -163,10 +163,10 @@ export class GamepadController {
       }
     }
 
-    const fireNow = isBtnPressed(btns[7]); // RT
-    const skill1Now = isBtnPressed(btns[4]) || isBtnPressed(btns[2]); // LB / X
-    const skill2Now = isBtnPressed(btns[5]) || isBtnPressed(btns[1]); // RB / B
-    const ultNow = isBtnPressed(btns[6]) || isBtnPressed(btns[3]); // LT / Y
+    const fireNow = isBtnPressed(btns[7]); // RT / R2
+    const defenseNow = isBtnPressed(btns[6]) || isBtnPressed(btns[1]); // LT / L2 or B
+    const attackNow = isBtnPressed(btns[5]) || isBtnPressed(btns[2]); // RB / R1 or X
+    const ultNow = isBtnPressed(btns[3]); // Y / Triangle
     const confirmNow = isBtnPressed(btns[0]); // A / Cross
     const recenterNow = isBtnPressed(btns[11]) || isBtnPressed(btns[8]); // R3 / Back
     const menuNow = isBtnPressed(btns[9]); // Start / Options
@@ -193,17 +193,17 @@ export class GamepadController {
         this.cb.onPrimaryRelease?.();
       }
 
-      if (skill1Now && !this._prev.skill1) {
-        this.cb.onSkill?.('skill1');
+      if (defenseNow && !this._prev.defense) {
+        this.cb.onSkill?.('defense');
       }
-      if (confirmNow && !this._prev.confirm) {
-        this.cb.onJump?.();
-      }
-      if (skill2Now && !this._prev.skill2) {
-        this.cb.onSkill?.('skill2');
+      if (attackNow && !this._prev.attack) {
+        this.cb.onSkill?.('attack');
       }
       if (ultNow && !this._prev.ult) {
         this.cb.onSkill?.('ult');
+      }
+      if (confirmNow && !this._prev.confirm) {
+        this.cb.onJump?.();
       }
       if (recenterNow && !this._prev.recenter) {
         this.cb.onRecenter?.();
@@ -214,8 +214,8 @@ export class GamepadController {
     }
 
     this._prev.fire = fireNow;
-    this._prev.skill1 = skill1Now;
-    this._prev.skill2 = skill2Now;
+    this._prev.defense = defenseNow;
+    this._prev.attack = attackNow;
     this._prev.ult = ultNow;
     this._prev.confirm = confirmNow;
     this._prev.recenter = recenterNow;

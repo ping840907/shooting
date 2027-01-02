@@ -299,7 +299,15 @@ const gamepadController = new GamepadController({
   onLookDelta: (dyaw, dpitch) => aimController._applyLookDelta(dyaw, dpitch),
   onPrimaryPress: () => startPrimaryAction('gamepad'),
   onPrimaryRelease: () => releasePrimaryAction('gamepad'),
-  onSkill: (slot) => castSkill(slot),
+  onSkill: (slot) => {
+    if (slot === 'defense') {
+      castSkill(state.activeChar === 'dog' ? 'skill1' : 'skill2');
+    } else if (slot === 'attack') {
+      castSkill(state.activeChar === 'dog' ? 'skill2' : 'skill1');
+    } else {
+      castSkill(slot);
+    }
+  },
   onJump: () => triggerJump(),
   onSelectChar: (charId) => selectCharacter(charId),
   onRecenter: () => {
