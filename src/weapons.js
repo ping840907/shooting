@@ -2238,7 +2238,8 @@ export class WeaponSystem {
           if (vn < 0) {
             p.vel.addScaledVector(bestHit.normal, -2 * vn);
           }
-          p.vel.multiplyScalar(p.restitution ?? 0.86);
+          // Kai rubber bands lose half their kinetic energy per bounce (v * sqrt(1/2)).
+          p.vel.multiplyScalar(p.kind === 'rubber' || p.kind === 'reflected' ? Math.SQRT1_2 : (p.restitution ?? 0.86));
           p.pos.copy(bestHit.point).addScaledVector(bestHit.normal, 0.05);
           const remDt = Math.max(0, (1 - bestHit.t) * dt);
           p.pos.addScaledVector(p.vel, remDt);

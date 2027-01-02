@@ -757,7 +757,19 @@ function getHorizontalBasis() {
   return { forward, right };
 }
 
-function resolvePlayerPosition(pos, allowOverLowDesks = false, barriers = [], activeChar = null) {
+// Highest standable surface (desk tops) under the player that the feet can step onto.
+function getSupportHeight(pos, feetY) {
+  let h = 0;
+  for (const col of classroom.colliders) {
+    if (col.type !== 'desk') continue;
+    const b = col.box;
+    if (pos.x < b.min.x - 0.06 || pos.x > b.max.x + 0.06 || pos.z < b.min.z - 0.06 || pos.z > b.max.z + 0.06) continue;
+    if (b.max.y <= feetY + 0.12 && b.max.y > h) h = b.max.y;
+  }
+  return h;
+}
+
+function resolvePlayerPosition(pos, allowOverLowDesks = false, barriers = [], activeChar = null, feetY = 0) {
   const { bounds, colliders } = classroom;
   const pad = 0.48;
   pos.x = THREE.MathUtils.clamp(pos.x, bounds.minX + pad, bounds.maxX - pad);
@@ -767,6 +779,8 @@ function resolvePlayerPosition(pos, allowOverLowDesks = false, barriers = [], ac
   for (const col of colliders) {
     // Allow Dog Pounce to leap over low desks/podium, but still block on tall cover!
     if (allowOverLowDesks && !col.isTall && col.box.max.y <= 1.15) continue;
+    // Feet above a desk top: walk across it instead of colliding with its side.
+    if (col.type === 'desk' && feetY >= col.box.max.y - 0.08) continue;
     const b = col.box;
     const closestX = THREE.MathUtils.clamp(pos.x, b.min.x, b.max.x);
     const closestZ = THREE.MathUtils.clamp(pos.z, b.min.z, b.max.z);
@@ -1836,6 +1850,37 @@ btnSkill1.addEventListener('click', (e) => {
 bindMultiTouchButton(btnSkill2, () => castSkill('skill2'));
 bindMultiTouchButton(btnSkillUlt, () => castSkill('ult'));
 
+// Hold any skill/jump button and slide the finger to steer the camera (independent pointerId per button).
+function bindSlideAim(el) {
+  if (!el) return;
+  let pid = null;
+  let lx = 0;
+  let ly = 0;
+  let ptype = 'touch';
+  el.style.touchAction = 'none';
+  el.addEventListener('pointerdown', (e) => {
+    if (pid !== null) return;
+    pid = e.pointerId;
+    lx = e.clientX;
+    ly = e.clientY;
+    ptype = e.pointerType || 'touch';
+    try { el.setPointerCapture(e.pointerId); } catch { /* ignore */ }
+  });
+  el.addEventListener('pointermove', (e) => {
+    if (e.pointerId !== pid || state.mode !== 'playing') return;
+    e.preventDefault();
+    const dx = e.clientX - lx;
+    const dy = e.clientY - ly;
+    lx = e.clientX;
+    ly = e.clientY;
+    aimController.applyDragDelta(dx, dy, ptype);
+  });
+  const end = (e) => { if (e.pointerId === pid) pid = null; };
+  el.addEventListener('pointerup', end);
+  el.addEventListener('pointercancel', end);
+}
+[btnSkill1, btnSkill2, btnSkillUlt, btnJump].forEach(bindSlideAim);
+
 // Independent pointerId tracking on Fire button so other fingers never cancel fire/charge,
 // and sliding from the Fire button in any direction directly steers the 1:1 FPS camera!
 let firePointerId = null;
@@ -2213,23 +2258,12 @@ function animate() {
         moveVec.multiplyScalar(baseSpeed * dt);
       }
 
-      // Universal jump physics
-      if (!state.jump.grounded && !inPounce) {
-        state.jump.velY -= JUMP_GRAVITY * dt;
-        state.jump.offset += state.jump.velY * dt;
-        if (state.jump.offset <= 0) {
-          state.jump.offset = 0;
-          state.jump.velY = 0;
-          state.jump.grounded = true;
-        }
-      }
-
-      let targetY = profile.eyeHeight + state.jump.offset;
+      let pounceY = null;
       if (inPounce) {
         d.pounceTime += dt;
         const pRatio = Math.min(1, d.pounceTime / d.pounceDuration);
         moveVec.addScaledVector(d.pounceVel, dt);
-        targetY = DOG_EYE_HEIGHT + Math.sin(pRatio * Math.PI) * 1.15;
+        pounceY = DOG_EYE_HEIGHT + Math.sin(pRatio * Math.PI) * 1.15;
 
         if (pRatio >= 1) {
           d.pounceActive = false;
@@ -2248,8 +2282,36 @@ function animate() {
 
       camera.position.x += moveVec.x;
       camera.position.z += moveVec.z;
-      const allowOverLowDesks = inPounce || state.jump.offset > 0.55;
-      resolvePlayerPosition(camera.position, allowOverLowDesks, weapons.chalkBarriers, state.activeChar);
+      const allowOverLowDesks = inPounce;
+      resolvePlayerPosition(camera.position, allowOverLowDesks, weapons.chalkBarriers, state.activeChar, state.jump.offset);
+
+      // Universal jump physics; state.jump.offset = feet height above the floor (desk tops are standable).
+      const support = inPounce ? 0 : getSupportHeight(camera.position, state.jump.offset);
+      if (!inPounce) {
+        if (state.jump.grounded) {
+          if (support < state.jump.offset - 0.001) {
+            state.jump.grounded = false;
+            state.jump.velY = 0;
+          } else {
+            state.jump.offset = support;
+          }
+        }
+        if (!state.jump.grounded) {
+          state.jump.velY -= JUMP_GRAVITY * dt;
+          state.jump.offset += state.jump.velY * dt;
+          if (state.jump.velY <= 0 && state.jump.offset <= support) {
+            state.jump.offset = support;
+            state.jump.velY = 0;
+            state.jump.grounded = true;
+          }
+        }
+      }
+      if (inPounce && d.pounceTime >= d.pounceDuration) {
+        state.jump.offset = getSupportHeight(camera.position, 0.7);
+        state.jump.grounded = true;
+        state.jump.velY = 0;
+      }
+      const targetY = pounceY !== null ? pounceY : profile.eyeHeight + state.jump.offset;
 
       const runSpeed = moveVec.length() / Math.max(dt, 0.001);
       state.localMoveSpeed = runSpeed;

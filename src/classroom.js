@@ -589,24 +589,7 @@ export function buildClassroom(scene) {
   frontWainscot.position.set(0, 0.575, Z_FRONT + 0.01);
   roomGroup.add(frontWainscot);
 
-  // Right wall (corridor side with front & rear sliding doors)
-  const rightWall = new THREE.Mesh(new THREE.PlaneGeometry(D, H), wallCreamMat);
-  rightWall.rotation.y = -Math.PI / 2;
-  rightWall.position.set(W / 2, H / 2, Z_MID);
-  rightWall.receiveShadow = true;
-  roomGroup.add(rightWall);
-
-  [-11.2, 6.2].forEach((dz) => {
-    const doorFrame = new THREE.Mesh(new THREE.BoxGeometry(0.16, 2.7, 1.45), darkWoodMat);
-    doorFrame.position.set(W / 2 - 0.07, 1.35, dz);
-    roomGroup.add(doorFrame);
-    const doorGlass = new THREE.Mesh(
-      new THREE.BoxGeometry(0.18, 1.15, 1.0),
-      new THREE.MeshBasicMaterial({ color: 0xfff0cc, transparent: true, opacity: 0.65 })
-    );
-    doorGlass.position.set(W / 2 - 0.07, 1.88, dz);
-    roomGroup.add(doorGlass);
-  });
+  // Right wall is built later as segments with two doorways leading to the corridor.
 
   // Back wall + student cubby lockers
   const backWall = new THREE.Mesh(new THREE.PlaneGeometry(W, H), wallCreamMat);
@@ -733,7 +716,7 @@ export function buildClassroom(scene) {
         type: 'desk',
         box: new THREE.Box3(
           new THREE.Vector3(x - 0.62, 0, z - 0.4),
-          new THREE.Vector3(x + 0.62, 0.85, z + 0.4)
+          new THREE.Vector3(x + 0.62, 0.8, z + 0.4)
         ),
       });
     });
@@ -750,7 +733,7 @@ export function buildClassroom(scene) {
   });
 
   // 7 Authentic Classroom Standing/Crouching Cover Obstacles (placed in open aisles!)
-  const coverMeshes = [podium, frontWall, backWall, rightWall, leftLowerWall];
+  const coverMeshes = [podium, frontWall, backWall, leftLowerWall];
   const coverConfigs = [
     {
       mesh: createMovableBoard(woodMat, metalMat, false),
@@ -812,6 +795,121 @@ export function buildClassroom(scene) {
     });
   });
 
+
+  // ==================== RIGHT WALL WITH DOORWAYS + LONG CORRIDOR ====================
+  const addWallBox = (x0, x1, y0, y1, z0, z1, mat, solid = true) => {
+    const m = new THREE.Mesh(new THREE.BoxGeometry(x1 - x0, y1 - y0, z1 - z0), mat);
+    m.position.set((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2);
+    m.receiveShadow = true;
+    roomGroup.add(m);
+    coverMeshes.push(m);
+    if (solid) {
+      colliders.push({
+        type: 'wall',
+        isTall: true,
+        box: new THREE.Box3(new THREE.Vector3(x0, y0, z0), new THREE.Vector3(x1, y1, z1)),
+      });
+    }
+    return m;
+  };
+
+  const DOOR_HALF = 0.85;
+  const DOOR_H = 2.7;
+  const doorZs = [-11.2, 6.2];
+  const WX0 = W / 2 - 0.15;
+  const WX1 = W / 2 + 0.15;
+  const segEdges = [Z_FRONT - 0.3, doorZs[0] - DOOR_HALF, doorZs[0] + DOOR_HALF, doorZs[1] - DOOR_HALF, doorZs[1] + DOOR_HALF, Z_BACK + 0.3];
+  addWallBox(WX0, WX1, 0, H, segEdges[0], segEdges[1], wallCreamMat);
+  addWallBox(WX0, WX1, 0, H, segEdges[2], segEdges[3], wallCreamMat);
+  addWallBox(WX0, WX1, 0, H, segEdges[4], segEdges[5], wallCreamMat);
+  doorZs.forEach((dz) => {
+    addWallBox(WX0, WX1, DOOR_H, H, dz - DOOR_HALF, dz + DOOR_HALF, wallCreamMat);
+    [-1, 1].forEach((sd) => {
+      addWallBox(WX0 - 0.03, WX1 + 0.03, 0, DOOR_H, dz + sd * DOOR_HALF - 0.05, dz + sd * DOOR_HALF + 0.05, darkWoodMat, false);
+    });
+    addWallBox(WX0 - 0.03, WX1 + 0.03, DOOR_H - 0.1, DOOR_H, dz - DOOR_HALF, dz + DOOR_HALF, darkWoodMat, false);
+  });
+  // Front/back walls become solid now that the play bounds extend past them
+  addWallBox(-W / 2 - 0.3, WX1, 0, H, Z_FRONT - 0.4, Z_FRONT, wallCreamMat, true).visible = false;
+  addWallBox(-W / 2 - 0.3, WX1, 0, H, Z_BACK, Z_BACK + 0.4, wallCreamMat, true).visible = false;
+
+  // Corridor: x 10.15..13.6, long strip z -22..18
+  const CX0 = WX1;
+  const CX1 = 13.6;
+  const CZ0 = -22;
+  const CZ1 = 18;
+  const CW = CX1 - CX0;
+  const CL = CZ1 - CZ0;
+  const CMID_X = (CX0 + CX1) / 2;
+  const CMID_Z = (CZ0 + CZ1) / 2;
+  const corrTex = createFloorTexture();
+  corrTex.repeat.set(2, 18);
+  const corrFloor = new THREE.Mesh(new THREE.PlaneGeometry(CW, CL), new THREE.MeshLambertMaterial({ map: corrTex, color: 0xdfe8ee }));
+  corrFloor.rotation.x = -Math.PI / 2;
+  corrFloor.position.set(CMID_X, 0.005, CMID_Z);
+  corrFloor.receiveShadow = true;
+  roomGroup.add(corrFloor);
+  const corrCeil = new THREE.Mesh(new THREE.PlaneGeometry(CW, CL), ceilingMat);
+  corrCeil.rotation.x = Math.PI / 2;
+  corrCeil.position.set(CMID_X, H, CMID_Z);
+  roomGroup.add(corrCeil);
+  const outerWallMat = new THREE.MeshToonMaterial({ color: 0xe9e1c8 });
+  addWallBox(CX1, CX1 + 0.3, 0, H, CZ0 - 0.3, CZ1 + 0.3, outerWallMat);
+  addWallBox(CX0 - 0.3, CX1 + 0.3, 0, H, CZ0 - 0.3, CZ0, outerWallMat);
+  addWallBox(CX0 - 0.3, CX1 + 0.3, 0, H, CZ1, CZ1 + 0.3, outerWallMat);
+  // Teal wainscot strip along the corridor wall
+  const corrDado = new THREE.Mesh(new THREE.BoxGeometry(0.04, 1.1, CL), new THREE.MeshToonMaterial({ color: 0x6fa8a0 }));
+  corrDado.position.set(CX1 - 0.02, 0.55, CMID_Z);
+  roomGroup.add(corrDado);
+  // Windows on the outer wall
+  for (let i = 0; i < 7; i++) {
+    const wz = CZ0 + 3.2 + i * 5.6;
+    const pane = new THREE.Mesh(
+      new THREE.PlaneGeometry(2.3, 1.7),
+      new THREE.MeshBasicMaterial({ color: 0xbfe6ff, transparent: true, opacity: 0.72 })
+    );
+    pane.rotation.y = -Math.PI / 2;
+    pane.position.set(CX1 - 0.02, 2.55, wz);
+    roomGroup.add(pane);
+    const frame = new THREE.Mesh(new THREE.BoxGeometry(0.05, 1.8, 2.4), darkWoodMat);
+    frame.position.set(CX1 - 0.05, 2.55, wz);
+    roomGroup.add(frame);
+  }
+  // Ceiling light panels + two soft lights
+  for (let i = 0; i < 8; i++) {
+    const panel = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.05, 0.5), new THREE.MeshBasicMaterial({ color: 0xfffbe8 }));
+    panel.position.set(CMID_X, H - 0.03, CZ0 + 2.5 + i * 5.1);
+    roomGroup.add(panel);
+  }
+  [-12, 6].forEach((lz) => {
+    const l = new THREE.PointLight(0xfff0d0, 0.55, 18);
+    l.position.set(CMID_X, H - 0.5, lz);
+    scene.add(l);
+  });
+  // Few obstacles: three lockers against the outer wall plus one low bench
+  [[-16.5, 0x6d9886], [-3.5, 0x6b8cae], [12.5, 0xc97b63]].forEach(([lz, color]) => {
+    const lk = createLocker(color);
+    lk.scale.set(0.5, 1, 0.9);
+    lk.position.set(CX1 - 0.3, 0, lz);
+    roomGroup.add(lk);
+    lk.traverse((o) => { if (o.isMesh) coverMeshes.push(o); });
+    colliders.push({
+      type: 'cover',
+      isTall: true,
+      box: new THREE.Box3(new THREE.Vector3(CX1 - 0.6, 0, lz - 0.63), new THREE.Vector3(CX1, 2.05, lz + 0.63)),
+    });
+  });
+  const bench = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.45, 1.7), woodMat);
+  bench.position.set(CX1 - 0.3, 0.225, 1.2);
+  bench.castShadow = true;
+  roomGroup.add(bench);
+  coverMeshes.push(bench);
+  colliders.push({
+    type: 'bench',
+    isTall: false,
+    box: new THREE.Box3(new THREE.Vector3(CX1 - 0.55, 0, 0.35), new THREE.Vector3(CX1, 0.45, 2.05)),
+  });
+
   // 3 Large Rotating Ceiling Fans
   const ceilingFans = [];
   [-8.5, -2.0, 4.5].forEach((fz) => {
@@ -858,11 +956,11 @@ export function buildClassroom(scene) {
 
   const bounds = {
     minX: -W / 2 + 0.3,
-    maxX: W / 2 - 0.3,
+    maxX: CX1 - 0.3,
     minY: 0.08,
     maxY: H - 0.25,
-    minZ: Z_FRONT + 0.25,
-    maxZ: Z_BACK - 0.7,
+    minZ: CZ0 + 0.25,
+    maxZ: CZ1 - 0.7,
   };
 
   function update(dt, elapsed) {

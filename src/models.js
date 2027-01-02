@@ -207,6 +207,11 @@ function buildKid(kind, p) {
     const bigBand = part(new THREE.TorusGeometry(0.1, 0.014, 6, 16), band, 0, -0.02, 0.04);
     bigBand.rotation.y = Math.PI / 2;
     armR.userData.hand.add(bigBand);
+    // 兩手間的拉伸橡皮筋（蓄力時由 poseCharacter 更新）
+    const stretch = part(new THREE.CylinderGeometry(0.014, 0.014, 1, 6), band, 0, 0, 0);
+    stretch.visible = false;
+    root.add(stretch);
+    root.userData.kaiBand = stretch;
   } else if (kind === 'chalky') {
     const hair = addHairCap(ctx, skull, p.hair);
     [-1, 1].forEach((s) => {
@@ -678,26 +683,28 @@ export function poseCharacter(model, state) {
       torsoX -= 0.1;
     }
   } else if (charge > 0.02 && model.kind === 'kai' && action !== 'fan_charge') {
-    // 阿凱普攻蓄力：弓箭手雙手平舉拉開橡皮筋（左手前伸瞄準、右手水平拉向胸側）
+    // 阿凱普攻蓄力：側身拉弓——左手前伸瞄準、右手向後拉開橡皮筋（兩手間有可見的繃緊橡皮筋）
     const c = Math.min(1, charge);
-    armLx = -1.56 - clampedPitch * 0.68;
-    armLz = -0.14;
-    armRx = -1.52 - clampedPitch * 0.55;
-    armRz = -0.22 - c * 0.36;
-    torsoY = -0.42 * c;
+    const draw = 0.35 + c * 0.65;
+    armLx = -1.5 - clampedPitch * 0.7;
+    armLz = 0.42;
+    armRx = -0.55 - clampedPitch * 0.25;
+    armRz = -0.9 - draw * 0.55;
+    torsoY = -0.8 * draw;
+    torsoX += 0.05;
     armK = kFast;
   } else if (action && actP >= 0) {
     armK = kFast;
     if (action === 'primary') {
       if (model.kind === 'kai') {
-        // 阿凱普攻彈射：左手穩住、右手從拉弓位俐落往前彈放
-        const snap = ease(Math.min(1, actP / 0.38));
-        const settle = actP > 0.38 ? ease((actP - 0.38) / 0.62) : 0;
-        armLx = THREE.MathUtils.lerp(-1.54 - clampedPitch * 0.65, armBaseL.x, settle);
-        armLz = THREE.MathUtils.lerp(-0.1, armBaseL.z, settle);
-        armRx = THREE.MathUtils.lerp(-1.15, -1.68 - clampedPitch * 0.65, snap) + settle * 0.55;
-        armRz = THREE.MathUtils.lerp(-0.48, -0.06, snap);
-        torsoY = (1 - snap) * -0.28;
+        // 阿凱普攻彈射：左手穩住、右手從拉弓位瞬間放開，往前甩出再回彈收勢
+        const snap = ease(Math.min(1, actP / 0.3));
+        const settle = actP > 0.3 ? ease((actP - 0.3) / 0.7) : 0;
+        armLx = THREE.MathUtils.lerp(-1.5 - clampedPitch * 0.65, armBaseL.x, settle);
+        armLz = THREE.MathUtils.lerp(0.42, armBaseL.z, settle);
+        armRx = THREE.MathUtils.lerp(-0.55, -1.35 - clampedPitch * 0.5, snap) + settle * 0.75;
+        armRz = THREE.MathUtils.lerp(-1.45, -0.1, snap);
+        torsoY = THREE.MathUtils.lerp(-0.8, 0.12, snap) * (1 - settle);
       } else if (model.kind === 'chalky') {
         // 小粉丟粉筆：快速右臂後拉並明確向前甩出延伸
         if (actP < 0.3) {
@@ -842,6 +849,29 @@ export function poseCharacter(model, state) {
   approach(r.armL.rotation, 'z', armLz, armK);
   approach(r.armR.rotation, 'x', armRx, armK);
   approach(r.armR.rotation, 'z', armRz, armK);
+
+  // 阿凱：兩手間的橡皮筋（蓄力時繃緊，放開瞬間彈回）
+  const kaiBand = model.root.userData.kaiBand;
+  if (kaiBand) {
+    const drawing = charge > 0.02 && action !== 'fan_charge' && action !== 'fan' && !(action === 'primary' && actP > 0.12);
+    const releasing = action === 'primary' && actP >= 0 && actP <= 0.12;
+    kaiBand.visible = drawing || releasing;
+    if (kaiBand.visible) {
+      model.root.updateMatrixWorld(true);
+      const a = new THREE.Vector3();
+      const b = new THREE.Vector3();
+      r.armL.userData.hand.getWorldPosition(a);
+      r.armR.userData.hand.getWorldPosition(b);
+      model.root.worldToLocal(a);
+      model.root.worldToLocal(b);
+      const dir = b.clone().sub(a);
+      const len = Math.max(0.05, dir.length());
+      kaiBand.position.copy(a).addScaledVector(dir, 0.5);
+      kaiBand.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.normalize());
+      const thin = releasing ? 1.5 : 1 - Math.min(1, charge) * 0.45;
+      kaiBand.scale.set(thin, len, thin);
+    }
+  }
 
   // 頭部抬頭／低頭 + 受擊後仰 + 被封技時的暈眩左右晃動
   const headX = headPitchX - 0.3 * flinch;
