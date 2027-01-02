@@ -482,7 +482,7 @@ export class ViewmodelRig {
   }
 
   triggerDogLick() {
-    this.lickTimer = 0.28;
+    this.lickTimer = 0.24;
   }
 
   triggerDogDash() {
@@ -716,7 +716,7 @@ export class ViewmodelRig {
 
       if (this.lickTimer > 0) {
         this.lickTimer -= dt;
-        const t = 1 - this.lickTimer / 0.28;
+        const t = Math.min(1, Math.max(0, 1 - this.lickTimer / 0.24));
         const arc = Math.sin(t * Math.PI);
         m.tongueGroup.visible = true;
         m.tongueGroup.position.set(Math.sin(t * Math.PI * 2) * 0.06, -0.27 + arc * 0.16, -0.44 - arc * 0.22);

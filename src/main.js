@@ -1001,7 +1001,7 @@ function releasePrimaryAction(source = 'button') {
     if (weapons.isKaiSkillBusy() || state.silenceTimer > 0) return;
     if (state.primaryCd <= 0) {
       state.primaryCd = CHARACTERS.kai.skills.primary.cooldown;
-      triggerLocalAnim('primary', 0.36);
+      triggerLocalAnim('primary', 0.26);
       weapons.fireKaiPrimary(ratio);
     } else {
       // Buffer quick-tap release so it fires the instant the short cooldown finishes
@@ -1017,16 +1017,16 @@ function fireInstantPrimary() {
   state.primaryCd = CHARACTERS[char].skills.primary.cooldown;
   if (char === 'kai') {
     cancelKaiCradleWithCooldown(true);
-    triggerLocalAnim('primary', 0.36);
+    triggerLocalAnim('primary', 0.26);
     weapons.fireKaiPrimary(0.08);
   } else if (char === 'chalky') {
-    triggerLocalAnim('primary', 0.38);
+    triggerLocalAnim('primary', 0.31);
     weapons.fireChalkyPrimary();
   } else if (char === 'bang') {
-    triggerLocalAnim('primary', 0.28);
+    triggerLocalAnim('primary', 0.21);
     weapons.fireBangPrimary('right', state.combo, false);
   } else if (char === 'dog') {
-    triggerLocalAnim('primary', 0.42);
+    triggerLocalAnim('primary', 0.24);
     weapons.fireDogPrimary(false);
   }
 }
@@ -2005,7 +2005,7 @@ function animate() {
       const queued = state.kaiQueuedRatio;
       state.kaiQueuedRatio = null;
       state.primaryCd = CHARACTERS.kai.skills.primary.cooldown;
-      triggerLocalAnim('primary', 0.36);
+      triggerLocalAnim('primary', 0.26);
       weapons.fireKaiPrimary(queued);
     }
 
