@@ -1774,9 +1774,9 @@ function animate() {
       fireInstantPrimary();
     }
 
-    // Sync local player transform, status, & persistent skill objects (~18 Hz)
+    // Sync local player transform, status, & persistent skill objects (25 Hz unified frame)
     state.mpSendAccum += dt;
-    if (state.mpSendAccum >= 0.055) {
+    if (state.mpSendAccum >= 0.04) {
       state.mpSendAccum = 0;
       const r2 = (n) => Math.round(n * 100) / 100;
       const synced = weapons.getLocalSyncedObjects();

@@ -44,6 +44,13 @@ export class MultiplayerClient {
     this.peerLastSeen = new Map(); // peerId -> timestamp (ms)
     this.roomConfig = { npcs: true, ts: 0 };
     this._lastLocalState = null;
+    this._fxSeq = 0;
+    this._hitSeq = 0;
+    this._recentFx = []; // { seq, t, data }
+    this._recentHits = []; // { seq, t, data }
+    this._lastFrameSentAt = 0;
+    this._seenFxSeq = new Map(); // peerId -> Set<seq>
+    this._seenHitSeq = new Map(); // peerId -> Set<seq>
     this._destroyed = false;
     this._retryTimer = null;
     this._heartbeatTimer = null;
@@ -135,6 +142,10 @@ export class MultiplayerClient {
     this._clearTimers();
     this._sendByeAndClose();
     this.peerLastSeen.clear();
+    this._seenFxSeq.clear();
+    this._seenHitSeq.clear();
+    this._recentFx = [];
+    this._recentHits = [];
     this.status = 'connecting';
     this._emitStatus();
   }
@@ -268,6 +279,22 @@ export class MultiplayerClient {
     }
   }
 
+  _markSeen(map, peerId, seq) {
+    if (typeof seq !== 'number') return true;
+    let set = map.get(peerId);
+    if (!set) {
+      set = new Set();
+      map.set(peerId, set);
+    }
+    if (set.has(seq)) return false;
+    set.add(seq);
+    if (set.size > 160) {
+      const oldest = set.values().next().value;
+      set.delete(oldest);
+    }
+    return true;
+  }
+
   _handlePayload(payloadStr) {
     let msg;
     try {
@@ -293,7 +320,7 @@ export class MultiplayerClient {
         // Immediately reply with our presence & state so newly joined players see us right away!
         this._sendPresence();
         if (this._lastLocalState && this.client && this.client.connected) {
-          this.client.publish(`${this._roomBase()}/state`, JSON.stringify(this._lastLocalState));
+          this._flushFrame();
         }
       }
       return;
@@ -303,18 +330,34 @@ export class MultiplayerClient {
       const wasNew = !this.peerLastSeen.has(from);
       this.peerLastSeen.set(from, Date.now());
       this.cb.onRemoteState?.(msg);
+      if (Array.isArray(msg.fxList)) {
+        for (const item of msg.fxList) {
+          if (item && this._markSeen(this._seenFxSeq, from, item.seq)) {
+            this.cb.onRemoteFx?.({ ...item, from, name: msg.name });
+          }
+        }
+      }
+      if (Array.isArray(msg.hitList)) {
+        for (const item of msg.hitList) {
+          if (item && item.targetId === this.selfId && this._markSeen(this._seenHitSeq, from, item.seq)) {
+            this.cb.onHit?.({ ...item, from, fromName: msg.name });
+          }
+        }
+      }
       if (wasNew) this._emitStatus();
       return;
     }
 
     if (msg.type === 'fx') {
       this.peerLastSeen.set(from, Date.now());
-      this.cb.onRemoteFx?.(msg);
+      if (this._markSeen(this._seenFxSeq, from, msg.seq)) {
+        this.cb.onRemoteFx?.(msg);
+      }
       return;
     }
 
     if (msg.type === 'hit') {
-      if (msg.targetId === this.selfId) {
+      if (msg.targetId === this.selfId && this._markSeen(this._seenHitSeq, from, msg.seq)) {
         this.cb.onHit?.(msg);
       }
       return;
@@ -327,25 +370,53 @@ export class MultiplayerClient {
 
     if (msg.type === 'bye') {
       const existed = this.peerLastSeen.delete(from);
+      this._seenFxSeq.delete(from);
+      this._seenHitSeq.delete(from);
       this.cb.onRemoteLeave?.(from);
       if (existed) this._emitStatus();
     }
   }
 
+  _pruneRecent(now) {
+    const cutoff = now - 360;
+    while (this._recentFx.length > 0 && (this._recentFx[0].t < cutoff || this._recentFx.length > 14)) {
+      this._recentFx.shift();
+    }
+    while (this._recentHits.length > 0 && (this._recentHits[0].t < cutoff || this._recentHits.length > 14)) {
+      this._recentHits.shift();
+    }
+  }
+
+  _flushFrame() {
+    if (!this.client || !this.client.connected || !this._lastLocalState) return;
+    const now = Date.now();
+    this._pruneRecent(now);
+    const frame = { ...this._lastLocalState };
+    if (this._recentFx.length > 0) {
+      frame.fxList = this._recentFx.map((e) => e.data);
+    }
+    if (this._recentHits.length > 0) {
+      frame.hitList = this._recentHits.map((e) => e.data);
+    }
+    this._lastFrameSentAt = now;
+    this.client.publish(`${this._roomBase()}/state`, JSON.stringify(frame));
+  }
+
   sendState(snapshot) {
     if (!this.client || !this.client.connected) return;
-    const msg = {
+    this._lastLocalState = {
       type: 'state',
       from: this.selfId,
       name: this.name,
       ...snapshot,
     };
-    this._lastLocalState = msg;
-    this.client.publish(`${this._roomBase()}/state`, JSON.stringify(msg));
+    this._flushFrame();
   }
 
   sendLeaveClassroom() {
     this._lastLocalState = null;
+    this._recentFx = [];
+    this._recentHits = [];
     if (!this.client || !this.client.connected) return;
     this.client.publish(
       `${this._roomBase()}/bye`,
@@ -355,29 +426,38 @@ export class MultiplayerClient {
 
   sendFx(fx) {
     if (!this.client || !this.client.connected) return;
-    this.client.publish(
-      `${this._roomBase()}/fx`,
-      JSON.stringify({
-        type: 'fx',
-        from: this.selfId,
-        name: this.name,
-        ...fx,
-      })
-    );
+    const now = Date.now();
+    const seq = ++this._fxSeq;
+    const entry = { seq, ...fx };
+    this._recentFx.push({ seq, t: now, data: entry });
+    if (this._lastLocalState) {
+      if (now - this._lastFrameSentAt >= 32) {
+        this._flushFrame();
+      }
+    } else {
+      this.client.publish(
+        `${this._roomBase()}/fx`,
+        JSON.stringify({ type: 'fx', from: this.selfId, name: this.name, ...entry })
+      );
+    }
   }
 
   sendHit(targetPeerId, payload) {
     if (!this.client || !this.client.connected || !targetPeerId) return;
-    this.client.publish(
-      `${this._roomBase()}/hit`,
-      JSON.stringify({
-        type: 'hit',
-        from: this.selfId,
-        fromName: this.name,
-        targetId: targetPeerId,
-        ...payload,
-      })
-    );
+    const now = Date.now();
+    const seq = ++this._hitSeq;
+    const entry = { seq, targetId: targetPeerId, ...payload };
+    this._recentHits.push({ seq, t: now, data: entry });
+    if (this._lastLocalState) {
+      if (now - this._lastFrameSentAt >= 32) {
+        this._flushFrame();
+      }
+    } else {
+      this.client.publish(
+        `${this._roomBase()}/hit`,
+        JSON.stringify({ type: 'hit', from: this.selfId, fromName: this.name, ...entry })
+      );
+    }
   }
 
   destroy() {
