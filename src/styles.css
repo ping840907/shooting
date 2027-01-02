@@ -480,6 +480,64 @@ body {
 }
 
 /* Primary Actions */
+.mp-lobby-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px 10px;
+  margin-bottom: 12px;
+  padding: 7px 12px;
+  background: rgba(31, 75, 57, 0.08);
+  border: 2px dashed rgba(34, 38, 44, 0.25);
+  border-radius: 12px;
+  font-size: 0.78rem;
+  font-weight: 700;
+}
+
+.mp-status-badge {
+  color: var(--ink);
+  white-space: nowrap;
+}
+
+.mp-field {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--ink-muted);
+}
+
+.mp-input {
+  width: 96px;
+  padding: 3px 7px;
+  border: 2px solid var(--ink);
+  border-radius: 8px;
+  background: #fff;
+  color: var(--ink);
+  font: inherit;
+  font-size: 0.78rem;
+  font-weight: 800;
+  outline: none;
+}
+
+.mp-room-input {
+  width: 78px;
+  text-transform: uppercase;
+}
+
+.mp-input:focus {
+  border-color: var(--chalkboard);
+}
+
+.mp-join-btn {
+  padding: 4px 10px;
+  font-size: 0.76rem;
+}
+
+.online-value {
+  color: #5de0c0;
+}
+
 .sheet-actions {
   display: flex;
   align-items: center;

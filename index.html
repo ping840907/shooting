@@ -132,9 +132,22 @@
 
       <section class="selected-preview" id="selected-preview" aria-live="polite"></section>
 
+      <div class="mp-lobby-bar" id="mp-lobby-bar">
+        <span class="mp-status-badge" id="mp-status-badge">🟡 連線共用教室中…</span>
+        <label class="mp-field">
+          <span>暱稱</span>
+          <input type="text" id="mp-nickname-input" class="mp-input" maxlength="12" placeholder="同學名稱" autocomplete="off" />
+        </label>
+        <label class="mp-field">
+          <span>房號</span>
+          <input type="text" id="mp-room-input" class="mp-input mp-room-input" maxlength="12" value="PUBLIC" placeholder="PUBLIC" autocomplete="off" />
+        </label>
+        <button type="button" id="btn-mp-join" class="mini-btn mp-join-btn">切換</button>
+      </div>
+
       <footer class="sheet-actions">
         <button type="button" id="btn-start-play" class="btn-primary">
-          🔔 打鐘下課！進入教室試玩
+          🔔 打鐘下課！進入教室對戰
         </button>
         <button type="button" id="btn-open-dossier-start" class="btn-secondary">
           📖 閱讀完整企劃書
@@ -142,7 +155,7 @@
       </footer>
 
       <p class="control-footnote">
-        📱 手機支援陀螺儀與全螢幕橫向操作　|　💻 電腦支援滑鼠、WASD 與 Q・E・F　|　🎮 支援遊戲手把（雙搖桿、RT 射擊、LB/RB/LT 放招）
+        📱 手機支援陀螺儀與全螢幕橫向操作　|　💻 電腦支援滑鼠、WASD、Space 跳躍與 Q・E・F　|　🎮 手把（RT 射擊、LT 防禦、RB 攻擊、Y 絕招、A 跳躍）
       </p>
     </div>
   </main>
@@ -184,6 +197,11 @@
           <div class="score-block">
             <span class="score-label">連擊氣勢</span>
             <strong class="score-value combo-value" id="hud-combo">x0</strong>
+          </div>
+          <div class="score-divider"></div>
+          <div class="score-block">
+            <span class="score-label" id="hud-room-label">教室在線</span>
+            <strong class="score-value online-value" id="hud-online">1</strong>
           </div>
         </div>
         <div class="gyro-bar">

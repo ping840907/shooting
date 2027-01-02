@@ -303,7 +303,10 @@ export class WeaponSystem {
       if (res.guarded) {
         const now = performance.now() / 1000;
         if (res.guardKind === 'cradle') {
-          if (!target.lastReflectAt || now - target.lastReflectAt > 0.45) {
+          if (target.isRemotePlayer) {
+            sound.playCradleReflect();
+            this._spawnImpactParticles(worldPos, 0xffd166, 9, 3.0, 0.36);
+          } else if (!target.lastReflectAt || now - target.lastReflectAt > 0.45) {
             target.lastReflectAt = now;
             this._spawnEnemyReflectedShot(target, worldPos);
           }
@@ -316,6 +319,17 @@ export class WeaponSystem {
     }
 
     this.cb.onHitmarker();
+    if (res.isRemotePlayer && this.cb.onRemotePlayerHit) {
+      this.cb.onRemotePlayerHit(target, {
+        damage,
+        shotLabel: scoreOpts.shotLabel || comicWord || '攻擊',
+        markDuration,
+        silenceDuration: scoreOpts.silenceDuration || 0,
+        denyHalf: Boolean(res.deniedHalf),
+        attackerPos: (attackerPos || this.camera.position).toArray(),
+        hitPos: worldPos.toArray(),
+      });
+    }
     if (res.deniedHalf) {
       sound.playChalkDeny();
       this.cb.onScore(res.points, res.taggedOut);
@@ -403,6 +417,23 @@ export class WeaponSystem {
       colorHex: colorHex ?? (c >= 0.9 ? 0xffca3a : 0xffb703),
       shotLabel: '橡皮筋',
     });
+
+    if (team === 'player' && this.cb.onLocalFx) {
+      this.cb.onLocalFx({
+        kind: 'rubber',
+        start: start.toArray(),
+        vel: vel.toArray(),
+        charge: c,
+        colorHex: bandColor,
+        radius: radius ?? (0.062 + c * 0.018),
+        tube: tube ?? (0.015 + c * 0.005),
+        scale: scale || [1.5, 0.65, 1],
+        gravity: gravity ?? Math.max(1.8, 7.6 - c * 5.2),
+        bouncesLeft: bouncesLeft ?? (c >= 0.6 ? 3 : 2),
+        restitution: restitution ?? (0.85 + c * 0.07),
+        life,
+      });
+    }
   }
 
   fireKaiPrimary(charge = 0.08) {
@@ -607,6 +638,9 @@ export class WeaponSystem {
       color: '#ffca3a',
     });
 
+    if (this.cb.onLocalFx) {
+      this.cb.onLocalFx({ kind: 'megaball', start: start.toArray(), vel: vel.toArray() });
+    }
     const popPos = this.camera.position.clone().addScaledVector(this._getAimDir(), 3.2);
     this.cb.onComicPop('橡皮筋大球！', popPos, '#ffca3a', 1.3);
   }
@@ -636,6 +670,10 @@ export class WeaponSystem {
       color: '#ffffff',
       shotLabel: '粉筆',
     });
+
+    if (team === 'player' && this.cb.onLocalFx) {
+      this.cb.onLocalFx({ kind: 'chalk', start: start.toArray(), vel: vel.toArray(), colorHex });
+    }
   }
 
   fireChalkyPrimary() {
@@ -779,6 +817,10 @@ export class WeaponSystem {
       color: '#ffffff',
       shotLabel: '板擦',
     });
+
+    if (team === 'player' && this.cb.onLocalFx) {
+      this.cb.onLocalFx({ kind: 'eraser', start: start.toArray(), vel: vel.toArray() });
+    }
   }
 
   castChalkySkill1() {
@@ -881,6 +923,9 @@ export class WeaponSystem {
     sound.playChalkLine();
     this.viewmodels.triggerFireRecoil(0.16);
     const labelPos = this._createChalkBarrier(this.camera.position, this.aim.yaw, 'player-chalky', 2.4);
+    if (this.cb.onLocalFx) {
+      this.cb.onLocalFx({ kind: 'barrier', pos: this.camera.position.toArray(), yaw: this.aim.yaw });
+    }
 
     // Prompt a nearby classmate target to shoot so solo players immediately see the barrier nullify it!
     this.targets.triggerPromptShot(this.camera.position);
@@ -915,6 +960,9 @@ export class WeaponSystem {
 
     this._spawnChalkSmokeCloud(origin, ultRadius, 8.5, true, true);
     this._spawnRingWave(new THREE.Vector3(origin.x, 0.14, origin.z), 0x5de0c0, 5.2, 0.55);
+    if (this.cb.onLocalFx) {
+      this.cb.onLocalFx({ kind: 'chalky_ult', pos: origin.toArray() });
+    }
 
     const markedCount = this._markTargetsInSmoke(origin, ultRadius, 8.5, 25, '大霧標記！');
     const popPos = this.camera.position.clone().addScaledVector(this._getAimDir(), 2.8);
@@ -985,6 +1033,16 @@ export class WeaponSystem {
     const beamCol = combo >= 4 ? RAINBOW_COLORS[combo % RAINBOW_COLORS.length] : 0x5cc8ff;
     this._spawnBeamLine(start, endPoint, beamCol, isRapid ? 0.025 : 0.036, 0.18);
     this._spawnImpactParticles(endPoint, beamCol, isRapid ? 5 : 9, 2.8, 0.4);
+    if (this.cb.onLocalFx) {
+      this.cb.onLocalFx({
+        kind: 'beam',
+        start: start.toArray(),
+        end: endPoint.toArray(),
+        colorHex: beamCol,
+        width: isRapid ? 0.025 : 0.036,
+        life: 0.18,
+      });
+    }
   }
 
   castBangSkill1() {
@@ -1044,6 +1102,9 @@ export class WeaponSystem {
     this._spawnBeamLine(start, end, 0xffffff, 0.14, 0.78);
     this._spawnBeamLine(start, end, 0x5cc8ff, 0.28, 0.72);
     this._spawnBeamLine(start, end, 0xffca3a, 0.38, 0.55);
+    if (this.cb.onLocalFx) {
+      this.cb.onLocalFx({ kind: 'ult_beam', start: start.toArray(), end: end.toArray() });
+    }
 
     // Hit targets along the beam up to barrier clip distance
     const maxHitDist = barrierHits.length > 0 ? barrierHits[0].distance : 30;
@@ -1077,6 +1138,9 @@ export class WeaponSystem {
     // Pink heart/bubble splash particles right in front of muzzle!
     this._spawnImpactParticles(lickCenter, 0xf28496, 8, 2.0, 0.34);
     this._spawnImpactParticles(lickCenter, 0xffe066, 5, 1.8, 0.32);
+    if (this.cb.onLocalFx) {
+      this.cb.onLocalFx({ kind: 'dog_lick', pos: lickCenter.toArray() });
+    }
 
     // Tight, true close-up melee lick range (blocked by Chalky's Chalk Barrier!)
     let hitAny = false;
@@ -1124,6 +1188,9 @@ export class WeaponSystem {
     this._spawnRingWave(arcCenter, 0xffd166, 2.2, 0.36);
     this._spawnImpactParticles(arcCenter, 0xf2b450, 9, 2.8, 0.38);
     this._spawnImpactParticles(arcCenter, 0xf28496, 6, 2.2, 0.34);
+    if (this.cb.onLocalFx) {
+      this.cb.onLocalFx({ kind: 'dog_tail', pos: arcCenter.toArray() });
+    }
 
     let hitAny = false;
     let blockedByBarrier = false;
@@ -1165,6 +1232,9 @@ export class WeaponSystem {
     this._spawnRingWave(landPos, 0xea9a2b, 2.4, 0.44);
     this._spawnRingWave(landPos, 0xf28496, 1.75, 0.35);
     this._spawnImpactParticles(landPos.clone().add(new THREE.Vector3(0, 0.25, 0)), 0xffd166, 12, 3.6, 0.5);
+    if (this.cb.onLocalFx) {
+      this.cb.onLocalFx({ kind: 'dog_pounce', pos: landPos.toArray() });
+    }
 
     let hitCount = 0;
     const damage = 24;
@@ -1598,17 +1668,18 @@ export class WeaponSystem {
   }
 
   // ==================== UPDATE SIMULATION ====================
-  _explodeMegaBallSplash(pos) {
+  _explodeMegaBallSplash(pos, dealDamage = true) {
     const splashRadius = 5.5;
     sound.playRubberSnap(1.0);
     sound.playRubberBounce();
-    this.aim.addShake(0.055);
+    if (dealDamage) this.aim.addShake(0.055);
     this._spawnRingWave(pos, 0xffca3a, 5.4, 0.6);
     this._spawnRingWave(pos, 0xff595e, 4.1, 0.48);
     this._spawnImpactParticles(pos, 0xff924c, 18, 5.2, 0.72);
     this._spawnImpactParticles(pos, 0x1982c4, 10, 4.6, 0.62);
     this.cb.onComicPop('轟！橡皮筋大爆炸！', pos.clone().add(new THREE.Vector3(0, 0.6, 0)), '#ffca3a', 1.35);
 
+    if (!dealDamage) return;
     for (const t of this.targets.targets) {
       if (t.downTimer > 0) continue;
       const tPos = this.targets.getWorldCenter(t);
@@ -1855,7 +1926,7 @@ export class WeaponSystem {
         p.fuseTimer -= dt;
         p.mesh.scale.setScalar(1 + Math.sin(elapsed * 40) * 0.22);
         if (p.fuseTimer <= 0) {
-          this._explodeMegaBallSplash(p.pos.clone());
+          this._explodeMegaBallSplash(p.pos.clone(), p.team !== 'remote-fx');
           consumed = true;
         }
       }
@@ -1881,7 +1952,7 @@ export class WeaponSystem {
         }
       }
 
-      // Check player collisions for enemy projectiles, or target collisions for player projectiles
+      // Check player collisions for enemy projectiles, or target collisions for player projectiles (skip remote-fx!)
       if (!consumed && p.team === 'enemy' && !p.bouncedByPlayer) {
         const playerHitPos = this.getPlayerHitPosition();
         const distToPlayer = p.pos.distanceTo(playerHitPos);
@@ -1903,7 +1974,7 @@ export class WeaponSystem {
           this._notifyEnemyHitPlayer('bonk', p.pos.clone(), shotLabel);
           consumed = true;
         }
-      } else if (!consumed && p.team !== 'enemy') {
+      } else if (!consumed && p.team !== 'enemy' && p.team !== 'remote-fx') {
         for (const t of this.targets.targets) {
           if (t.downTimer > 0) continue;
           const tPos = this.targets.getWorldCenter(t);
@@ -2145,6 +2216,129 @@ export class WeaponSystem {
         this.scene.remove(fx.mesh);
         this.tempEffects.splice(i, 1);
       }
+    }
+  }
+
+  spawnRemoteFx(msg) {
+    if (!msg || !msg.kind) return;
+    const ownerId = `remote:${msg.from}`;
+    const vec = (arr) => (Array.isArray(arr) && arr.length === 3 ? new THREE.Vector3(arr[0], arr[1], arr[2]) : null);
+
+    if (msg.kind === 'rubber') {
+      const start = vec(msg.start);
+      const vel = vec(msg.vel);
+      if (!start || !vel) return;
+      sound.playRubberSnap(msg.charge ?? 0.3);
+      this._spawnRubberBand({
+        start,
+        vel,
+        charge: msg.charge ?? 0.3,
+        team: 'remote-fx',
+        ownerId,
+        colorHex: msg.colorHex,
+        radius: msg.radius,
+        tube: msg.tube,
+        scale: msg.scale,
+        gravity: msg.gravity,
+        bouncesLeft: msg.bouncesLeft ?? 2,
+        restitution: msg.restitution ?? 0.86,
+        quietBounce: true,
+        life: msg.life ?? 3.5,
+      });
+    } else if (msg.kind === 'megaball') {
+      const start = vec(msg.start);
+      const vel = vec(msg.vel);
+      if (!start || !vel) return;
+      sound.playRubberBounce();
+      const ballGroup = new THREE.Group();
+      const core = new THREE.Mesh(
+        new THREE.IcosahedronGeometry(0.26, 1),
+        new THREE.MeshToonMaterial({ color: 0xf48c06 })
+      );
+      ballGroup.add(core);
+      RAINBOW_COLORS.forEach((col, i) => {
+        const torus = new THREE.Mesh(
+          new THREE.TorusGeometry(0.27, 0.025, 6, 18),
+          new THREE.MeshToonMaterial({ color: col })
+        );
+        torus.rotation.set(i * 0.65, i * 1.1, i * 0.4);
+        ballGroup.add(torus);
+      });
+      ballGroup.position.copy(start);
+      this.scene.add(ballGroup);
+      this.projectiles.push({
+        kind: 'megaball',
+        team: 'remote-fx',
+        ownerId,
+        mesh: ballGroup,
+        pos: start.clone(),
+        vel,
+        gravity: 13.5,
+        damage: 0,
+        bouncesLeft: 99,
+        bounceCount: 0,
+        fuseTimer: -1,
+        restitution: 0.84,
+        life: 7.0,
+        comic: '咚！橡皮筋大球！',
+        color: '#ffca3a',
+      });
+    } else if (msg.kind === 'chalk') {
+      const start = vec(msg.start);
+      const vel = vec(msg.vel);
+      if (!start || !vel) return;
+      sound.playChalkThrow();
+      this._spawnChalkProjectile(start, vel, msg.colorHex ?? 0xffffff, 'remote-fx', ownerId);
+    } else if (msg.kind === 'eraser') {
+      const start = vec(msg.start);
+      const vel = vec(msg.vel);
+      if (!start || !vel) return;
+      sound.playEraserClap();
+      this._spawnEraserProjectile(start, vel, 'remote-fx', ownerId);
+    } else if (msg.kind === 'barrier') {
+      const pos = vec(msg.pos);
+      if (!pos) return;
+      sound.playChalkLine();
+      this._createChalkBarrier(pos, msg.yaw ?? 0, ownerId, 2.4);
+    } else if (msg.kind === 'chalky_ult') {
+      const pos = vec(msg.pos);
+      if (!pos) return;
+      sound.playBlizzard();
+      this._spawnChalkSmokeCloud(pos, 5.4, 8.5, true, false, ownerId);
+      this._spawnRingWave(new THREE.Vector3(pos.x, 0.14, pos.z), 0x5de0c0, 5.2, 0.55);
+    } else if (msg.kind === 'beam') {
+      const start = vec(msg.start);
+      const end = vec(msg.end);
+      if (!start || !end) return;
+      sound.playFingerBang(1);
+      this._spawnBeamLine(start, end, msg.colorHex ?? 0x5cc8ff, msg.width ?? 0.036, msg.life ?? 0.18);
+      this._spawnImpactParticles(end, msg.colorHex ?? 0x5cc8ff, 5, 2.4, 0.34);
+    } else if (msg.kind === 'ult_beam') {
+      const start = vec(msg.start);
+      const end = vec(msg.end);
+      if (!start || !end) return;
+      sound.playMegaBeam();
+      this._spawnBeamLine(start, end, 0xffffff, 0.14, 0.78);
+      this._spawnBeamLine(start, end, 0x5cc8ff, 0.28, 0.72);
+      this._spawnBeamLine(start, end, 0xffca3a, 0.38, 0.55);
+    } else if (msg.kind === 'dog_lick') {
+      const pos = vec(msg.pos);
+      if (!pos) return;
+      sound.playDogLick();
+      this._spawnImpactParticles(pos, 0xf28496, 8, 2.0, 0.34);
+      this._spawnImpactParticles(pos, 0xffe066, 5, 1.8, 0.32);
+    } else if (msg.kind === 'dog_tail') {
+      const pos = vec(msg.pos);
+      if (!pos) return;
+      sound.playDogPounceLaunch();
+      this._spawnRingWave(pos, 0xffd166, 2.2, 0.36);
+      this._spawnImpactParticles(pos, 0xf2b450, 9, 2.8, 0.38);
+    } else if (msg.kind === 'dog_pounce') {
+      const pos = vec(msg.pos);
+      if (!pos) return;
+      sound.playDogPounceLand();
+      this._spawnRingWave(pos, 0xea9a2b, 2.4, 0.44);
+      this._spawnRingWave(pos, 0xf28496, 1.75, 0.35);
     }
   }
 

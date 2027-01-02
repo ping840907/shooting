@@ -34,7 +34,7 @@ const GUARD_TEXT = {
   shield: '我有防護罩！',
 };
 
-function createGuardVisual(kind, model) {
+export function createGuardVisual(kind, model) {
   const g = new THREE.Group();
   if (kind === 'kai') {
     // Non-spinning front-only curved Cat's Cradle shield facing +Z (±65° matching dot > 0.25)
@@ -482,7 +482,6 @@ export class TargetManager {
 
     const bonus = target.markTimer > 0 ? 1.25 : 1;
     const denyMult = options.denyHalf ? 0.5 : 1;
-    target.vibe = Math.max(0, target.vibe - amount * bonus * denyMult);
     target.flashTimer = 0.16;
 
     if (options.markDuration) {
@@ -491,13 +490,30 @@ export class TargetManager {
 
     if (options.silenceDuration > 0 && target.kind === 'character') {
       target.silenceTimer = Math.max(target.silenceTimer, options.silenceDuration);
-      target.action = null;
-      target.guardKind = null;
-      target.guardTimer = 0;
-      if (target.guardMesh) target.guardMesh.visible = false;
+      if (!target.isRemotePlayer) {
+        target.action = null;
+        target.guardKind = null;
+        target.guardTimer = 0;
+        if (target.guardMesh) target.guardMesh.visible = false;
+      }
     }
 
-    if (target.kind === 'character') {
+    // Remote human players: no knockdown system yet — register hit feedback & score only!
+    if (target.isRemotePlayer) {
+      const rawHitPts = options.hitScore != null ? options.hitScore : amount * 0.4;
+      const pts = Math.max(1, Math.round(rawHitPts * denyMult));
+      return {
+        hit: true,
+        taggedOut: false,
+        isRemotePlayer: true,
+        points: pts,
+        deniedHalf: Boolean(options.denyHalf),
+      };
+    }
+
+    target.vibe = Math.max(0, target.vibe - amount * bonus * denyMult);
+
+    if (target.kind === 'character' && target.barFill) {
       const ratio = target.vibe / target.maxVibe;
       target.barFill.scale.x = Math.max(0.001, ratio);
       target.barFill.position.x = -(1 - ratio) * 0.35;
@@ -684,6 +700,7 @@ export class TargetManager {
     checkBarrierHit = null
   ) {
     for (const t of this.targets) {
+      if (t.isRemotePlayer) continue;
       if (t.markTimer > 0) {
         t.markTimer -= dt;
         t.markOutline.visible = t.markTimer > 0 && t.downTimer <= 0;

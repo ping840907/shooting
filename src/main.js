@@ -7,6 +7,8 @@ import { buildClassroom } from './classroom.js';
 import { TargetManager } from './targets.js';
 import { ViewmodelRig } from './viewmodels.js';
 import { WeaponSystem } from './weapons.js';
+import { MultiplayerClient, sanitizeNickname, sanitizeRoomCode } from './multiplayer.js';
+import { RemotePlayerManager } from './remotePlayers.js';
 
 // ==================== DOM REFERENCES ====================
 const canvas = document.getElementById('game-canvas');
@@ -22,6 +24,12 @@ const dashOverlay = document.getElementById('dash-overlay');
 
 const hudScore = document.getElementById('hud-score');
 const hudCombo = document.getElementById('hud-combo');
+const hudOnline = document.getElementById('hud-online');
+const hudRoomLabel = document.getElementById('hud-room-label');
+const mpStatusBadge = document.getElementById('mp-status-badge');
+const mpNicknameInput = document.getElementById('mp-nickname-input');
+const mpRoomInput = document.getElementById('mp-room-input');
+const btnMpJoin = document.getElementById('btn-mp-join');
 const passiveLabel = document.getElementById('passive-label');
 const passiveBarFill = document.getElementById('passive-bar-fill');
 const reticle = document.getElementById('reticle');
@@ -126,6 +134,10 @@ const state = {
   primaryHeldSources: new Set(), // 'gamepad' | 'button' | 'mouse' -> allows simultaneous multi-input hold!
   primaryCd: 0,
   silenceTimer: 0,
+  localHitFlashTimer: 0,
+  localMarkedTimer: 0,
+  localMoveSpeed: 0,
+  mpSendAccum: 0,
   jump: { offset: 0, velY: 0, grounded: true },
   cooldowns: {
     kai: { skill1: 0, skill2: 0, ult: 0 },
@@ -222,6 +234,96 @@ function handleEnemyHitPlayer(result, worldPos, shotLabel = '投射物') {
 }
 
 const targetManager = new TargetManager(scene, handleEnemyHitPlayer);
+const remotePlayers = new RemotePlayerManager(scene, targetManager);
+
+let savedRoom = 'PUBLIC';
+let savedName = `同學${Math.floor(100 + Math.random() * 900)}`;
+try {
+  savedRoom = sanitizeRoomCode(localStorage.getItem('recess_mp_room') || 'PUBLIC');
+  savedName = sanitizeNickname(localStorage.getItem('recess_mp_name') || savedName);
+} catch (_) {
+  // Ignore storage errors
+}
+if (mpRoomInput) mpRoomInput.value = savedRoom;
+if (mpNicknameInput) mpNicknameInput.value = savedName;
+
+function updateMultiplayerStatusUI(info) {
+  if (!info) return;
+  const total = info.totalOnline || 1;
+  if (hudOnline) hudOnline.textContent = String(total);
+  if (hudRoomLabel) hudRoomLabel.textContent = info.room === 'PUBLIC' ? '教室在線' : `房 ${info.room}`;
+  if (!mpStatusBadge) return;
+  if (info.status === 'connected') {
+    const roleTag = info.isHost ? '（房主）' : '';
+    mpStatusBadge.textContent = `🟢 教室 ${info.room}${roleTag}・${total} 人在線`;
+  } else if (info.status === 'connecting') {
+    mpStatusBadge.textContent = `🟡 連線教室 ${info.room} 中…`;
+  } else if (info.status === 'error') {
+    mpStatusBadge.textContent = `⚪ 連線異常，重試中（可單機遊玩）`;
+  } else {
+    mpStatusBadge.textContent = `⚪ 離線模式`;
+  }
+}
+
+function handleRemoteHitReceived(msg) {
+  if (state.mode !== 'playing') return;
+  const attackerPos = Array.isArray(msg.attackerPos) && msg.attackerPos.length === 3
+    ? new THREE.Vector3(msg.attackerPos[0], msg.attackerPos[1], msg.attackerPos[2])
+    : null;
+  const fromName = msg.fromName || '同學';
+  const shotLabel = msg.shotLabel || '攻擊';
+
+  if (attackerPos && weapons && weapons.isPointInKaiCradleFront(attackerPos)) {
+    sound.playCradleReflect();
+    viewmodels.triggerCradleSnap();
+    spawnComicPop(`翻花繩擋下${fromName}的${shotLabel}！`, null, '#ffd166', 1.15);
+    return;
+  }
+  if (weapons && weapons.isShieldActive()) {
+    sound.playShieldBounce();
+    spawnComicPop(`防護罩擋下${fromName}的${shotLabel}！`, null, '#5cc8ff', 1.12);
+    return;
+  }
+
+  // No knockdown system yet: trigger hit flash, mark, silence, shake, and comic pop!
+  state.localHitFlashTimer = 0.22;
+  if (msg.markDuration > 0) {
+    state.localMarkedTimer = Math.max(state.localMarkedTimer, msg.markDuration);
+  }
+  if (msg.silenceDuration > 0) {
+    state.silenceTimer = Math.max(state.silenceTimer, Math.min(2.2, msg.silenceDuration));
+    interruptPrimary();
+    aimController.addShake(0.028);
+    sound.playRubberOof();
+    spawnComicPop(`🐾 被「${fromName}」尾巴掃暈！`, null, '#c084fc', 1.15);
+    return;
+  }
+  if (state.activeChar === 'chalky' && weapons && weapons.isPlayerInSmoke('player-chalky')) {
+    aimController.addShake(0.01);
+    sound.playChalkDeny();
+    spawnComicPop(`霧裡不認帳！只輸一半！`, null, '#e5f6f2', 1.08);
+    return;
+  }
+  aimController.addShake(0.022);
+  sound.playChalkHit();
+  spawnComicPop(`被「${fromName}」${shotLabel}打到了！`, null, '#fff5d6', 1.0);
+}
+
+const multiplayer = new MultiplayerClient({
+  onStatusChange: updateMultiplayerStatusUI,
+  onRemoteState: (msg) => {
+    remotePlayers.upsertState(msg);
+  },
+  onRemoteFx: (msg) => {
+    if (weapons) weapons.spawnRemoteFx(msg);
+  },
+  onRemoteLeave: (peerId) => {
+    remotePlayers.removePlayer(peerId);
+  },
+  onHit: handleRemoteHitReceived,
+});
+multiplayer.setName(savedName);
+multiplayer.start(savedRoom);
 
 if (import.meta.env.DEV) {
   window.__targets = targetManager;
@@ -231,7 +333,7 @@ if (import.meta.env.DEV) {
     let n = 0;
     setInterval(() => {
       targetManager.targets.forEach((t, i) => {
-        if (t.kind === 'character') targetManager.debugForceAction(i, order[t.charKind][n % 3]);
+        if (t.kind === 'character' && !t.isRemotePlayer) targetManager.debugForceAction(i, order[t.charKind][n % 3]);
       });
       n++;
     }, 3200);
@@ -289,6 +391,12 @@ weapons = new WeaponSystem(
     },
     onCradleChange: (active) => {
       cradleOverlay.classList.toggle('is-active', active);
+    },
+    onLocalFx: (fx) => {
+      if (state.mode === 'playing') multiplayer.sendFx(fx);
+    },
+    onRemotePlayerHit: (target, payload) => {
+      multiplayer.sendHit(target.peerId, payload);
     },
   }
 );
@@ -923,9 +1031,50 @@ document.querySelectorAll('.switch-chip').forEach((chip) => {
   bindMultiTouchButton(chip, () => selectCharacter(chip.dataset.char));
 });
 
+if (mpNicknameInput) {
+  mpNicknameInput.addEventListener('change', () => {
+    const clean = sanitizeNickname(mpNicknameInput.value);
+    mpNicknameInput.value = clean;
+    multiplayer.setName(clean);
+    try {
+      localStorage.setItem('recess_mp_name', clean);
+    } catch (_) {
+      // Ignore storage errors
+    }
+  });
+}
+
+if (btnMpJoin) {
+  btnMpJoin.addEventListener('click', () => {
+    const cleanName = sanitizeNickname(mpNicknameInput ? mpNicknameInput.value : savedName);
+    const cleanRoom = sanitizeRoomCode(mpRoomInput ? mpRoomInput.value : 'PUBLIC');
+    if (mpNicknameInput) mpNicknameInput.value = cleanName;
+    if (mpRoomInput) mpRoomInput.value = cleanRoom;
+    multiplayer.setName(cleanName);
+    remotePlayers.clearAll();
+    multiplayer.switchRoom(cleanRoom);
+    try {
+      localStorage.setItem('recess_mp_name', cleanName);
+      localStorage.setItem('recess_mp_room', cleanRoom);
+    } catch (_) {
+      // Ignore storage errors
+    }
+  });
+}
+
 document.getElementById('btn-start-play').addEventListener('click', () => {
   sound.ensureContext();
   sound.playSchoolBell();
+  if (mpNicknameInput) {
+    const cleanName = sanitizeNickname(mpNicknameInput.value);
+    mpNicknameInput.value = cleanName;
+    multiplayer.setName(cleanName);
+    try {
+      localStorage.setItem('recess_mp_name', cleanName);
+    } catch (_) {
+      // Ignore
+    }
+  }
   if (isMobileLikeDevice()) {
     enterFullscreenAndLandscape();
   }
@@ -935,8 +1084,12 @@ document.getElementById('btn-start-play').addEventListener('click', () => {
   hud.setAttribute('aria-hidden', 'false');
   resizeRenderer();
   const eyeH = (MOVE_PROFILES[state.activeChar] || MOVE_PROFILES.kai).eyeHeight;
-  camera.position.set(HOME_POS.x, eyeH, HOME_POS.z);
+  const spawnX = HOME_POS.x + (Math.random() - 0.5) * 4.5;
+  const spawnZ = HOME_POS.z + (Math.random() - 0.5) * 1.8;
+  camera.position.set(spawnX, eyeH, spawnZ);
+  resolvePlayerPosition(camera.position, false, weapons.chalkBarriers, state.activeChar);
   aimController.recenter();
+  state.mpSendAccum = 1; // Send initial presence immediately!
   spawnComicPop('噹—噹—下課啦！', null, '#ffd166', 1.25);
 
   setTimeout(() => {
@@ -947,6 +1100,7 @@ document.getElementById('btn-start-play').addEventListener('click', () => {
 document.getElementById('btn-back-menu').addEventListener('click', () => {
   if (document.pointerLockElement) document.exitPointerLock();
   state.mode = 'menu';
+  multiplayer.sendLeaveClassroom();
   state.pressedCodes.clear();
   state.primaryHeldSources.clear();
   state.isCharging = false;
@@ -963,6 +1117,8 @@ document.getElementById('btn-back-menu').addEventListener('click', () => {
   dashOverlay.classList.remove('is-active');
   silenceOverlay.classList.remove('is-active');
   state.silenceTimer = 0;
+  state.localHitFlashTimer = 0;
+  state.localMarkedTimer = 0;
   state.jump = { offset: 0, velY: 0, grounded: true };
   weapons.cancelDogStorm(false);
   viewmodels.root.visible = true;
@@ -1137,6 +1293,8 @@ canvas.addEventListener('contextmenu', (e) => {
 
 // Physical KeyboardEvent.code multi-key handler (works simultaneously across chords, Shift, & Chinese IME!)
 window.addEventListener('keydown', (e) => {
+  const tag = e.target?.tagName;
+  if (tag === 'INPUT' || tag === 'TEXTAREA') return;
   if (!dossierModal.classList.contains('hidden')) {
     if (e.code === 'Escape') closeDossier();
     return;
@@ -1430,6 +1588,7 @@ function animate() {
       resolvePlayerPosition(camera.position, allowOverLowDesks, weapons.chalkBarriers, state.activeChar);
 
       const runSpeed = moveVec.length() / Math.max(dt, 0.001);
+      state.localMoveSpeed = runSpeed;
       viewmodels.setRunSpeed(runSpeed);
       const bobFreq = isDog ? 16 : 11;
       const bobAmp = isDog ? 0.024 : 0.016;
@@ -1467,13 +1626,60 @@ function animate() {
     if (state.primaryHeldSources.size > 0 && state.activeChar !== 'kai' && !isPrimaryLocked() && state.primaryCd <= 0) {
       fireInstantPrimary();
     }
+
+    // Sync local player transform & status to other players (~18 Hz)
+    state.mpSendAccum += dt;
+    if (state.mpSendAccum >= 0.055) {
+      state.mpSendAccum = 0;
+      const r2 = (n) => Math.round(n * 100) / 100;
+      if (stormActive) {
+        const s = weapons.getDogStormState();
+        multiplayer.sendState({
+          x: r2(s.pos.x),
+          y: 0,
+          z: r2(s.pos.z),
+          yaw: r2(s.yaw),
+          char: 'dog',
+          speed: 10,
+          pounce: true,
+          storm: true,
+          guard: null,
+          silenced: false,
+          marked: state.localMarkedTimer > 0,
+          hitFlash: state.localHitFlashTimer > 0,
+        });
+      } else {
+        const profile = MOVE_PROFILES[state.activeChar] || MOVE_PROFILES.kai;
+        const feetY = Math.max(0, camera.position.y - profile.eyeHeight);
+        const guard = weapons.isKaiCradleActive() ? 'cradle' : (weapons.isShieldActive() ? 'shield' : null);
+        multiplayer.sendState({
+          x: r2(camera.position.x),
+          y: r2(feetY),
+          z: r2(camera.position.z),
+          yaw: r2(aimController.yaw + Math.PI),
+          char: state.activeChar,
+          speed: r2(state.localMoveSpeed),
+          pounce: Boolean(state.activeChar === 'dog' && state.dog.pounceActive),
+          storm: false,
+          guard,
+          silenced: state.silenceTimer > 0,
+          marked: state.localMarkedTimer > 0,
+          hitFlash: state.localHitFlashTimer > 0,
+        });
+      }
+    }
   } else {
     camera.position.lerp(HOME_POS, 1 - Math.exp(-dt * 4));
+    state.localMoveSpeed = 0;
     viewmodels.setRunSpeed(0);
     dashOverlay.classList.remove('is-active');
   }
 
+  if (state.localHitFlashTimer > 0) state.localHitFlashTimer = Math.max(0, state.localHitFlashTimer - dt);
+  if (state.localMarkedTimer > 0) state.localMarkedTimer = Math.max(0, state.localMarkedTimer - dt);
+
   viewmodels.update(dt, elapsed);
+  remotePlayers.update(dt, elapsed);
   targetManager.update(
     dt,
     elapsed,
