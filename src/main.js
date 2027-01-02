@@ -31,6 +31,15 @@ const mpNicknameInput = document.getElementById('mp-nickname-input');
 const mpRoomInput = document.getElementById('mp-room-input');
 const mpNpcToggle = document.getElementById('mp-npc-toggle');
 const btnMpJoin = document.getElementById('btn-mp-join');
+const btnOpenRooms = document.getElementById('btn-open-rooms');
+const roomListModal = document.getElementById('room-list-modal');
+const btnCloseRooms = document.getElementById('btn-close-rooms');
+const roomLanStatus = document.getElementById('room-lan-status');
+const roomLanOnlyToggle = document.getElementById('room-lan-only-toggle');
+const btnRefreshRooms = document.getElementById('btn-refresh-rooms');
+const roomListBody = document.getElementById('room-list-body');
+const roomCreateInput = document.getElementById('room-create-input');
+const btnCreateRoom = document.getElementById('btn-create-room');
 const passiveLabel = document.getElementById('passive-label');
 const passiveBarFill = document.getElementById('passive-bar-fill');
 const reticle = document.getElementById('reticle');
@@ -381,6 +390,9 @@ const multiplayer = new MultiplayerClient({
     if (state.mode === 'playing') {
       spawnComicPop(enabled ? '🎯 房間已開啟標靶 NPC' : '🎯 房間已關閉標靶 NPC', null, '#e5f6f2', 0.95);
     }
+  },
+  onRoomListUpdate: (rooms) => {
+    renderRoomList(rooms);
   },
 });
 multiplayer.setName(savedName);
@@ -1182,24 +1194,183 @@ if (mpNpcToggle) {
   });
 }
 
+function joinOrSwitchRoom(rawRoomCode, npcsOverride = null) {
+  const cleanName = sanitizeNickname(mpNicknameInput ? mpNicknameInput.value : savedName);
+  const cleanRoom = sanitizeRoomCode(rawRoomCode);
+  const npcsEnabled = typeof npcsOverride === 'boolean' ? npcsOverride : (mpNpcToggle ? mpNpcToggle.checked : true);
+  if (mpNicknameInput) mpNicknameInput.value = cleanName;
+  if (mpRoomInput) mpRoomInput.value = cleanRoom;
+  if (mpNpcToggle && typeof npcsOverride === 'boolean') mpNpcToggle.checked = npcsEnabled;
+  targetManager.setNpcEnabled(npcsEnabled);
+  multiplayer.setName(cleanName);
+  remotePlayers.clearAll();
+  multiplayer.switchRoom(cleanRoom, npcsEnabled);
+  try {
+    localStorage.setItem('recess_mp_name', cleanName);
+    localStorage.setItem('recess_mp_room', cleanRoom);
+    localStorage.setItem('recess_mp_npcs', npcsEnabled ? '1' : '0');
+  } catch (_) {
+    // Ignore storage errors
+  }
+}
+
+let isRoomScanning = false;
+
+function renderRoomList(rooms = multiplayer.getDiscoveredRooms()) {
+  if (!roomListBody || !roomListModal || roomListModal.classList.contains('hidden')) return;
+  const lanOnly = Boolean(roomLanOnlyToggle && roomLanOnlyToggle.checked);
+  const hasLanTag = Boolean(multiplayer.lanTag);
+  const visibleRooms = lanOnly && hasLanTag ? rooms.filter((r) => r.isSameLan || r.isCurrent) : rooms;
+  const otherLanCount = rooms.filter((r) => !r.isCurrent && r.isSameLan).length;
+
+  if (roomLanStatus) {
+    if (isRoomScanning) {
+      roomLanStatus.textContent = '🔍 正在探尋同區網內的教室…';
+    } else if (hasLanTag) {
+      roomLanStatus.textContent = `⚡ 已偵測區網特徵・發現 ${otherLanCount} 間其他同 LAN 教室`;
+    } else {
+      roomLanStatus.textContent = `🌐 顯示所有可探尋教室（共 ${rooms.length} 間）`;
+    }
+  }
+
+  roomListBody.innerHTML = '';
+
+  for (const room of visibleRooms) {
+    const card = document.createElement('div');
+    card.className = `room-card${room.isSameLan ? ' is-lan' : ''}${room.isCurrent ? ' is-current' : ''}`;
+
+    const main = document.createElement('div');
+    main.className = 'room-card-main';
+
+    const top = document.createElement('div');
+    top.className = 'room-card-top';
+
+    const codePill = document.createElement('span');
+    codePill.className = 'room-code-pill';
+    codePill.textContent = room.room;
+    top.appendChild(codePill);
+
+    const netTag = document.createElement('span');
+    netTag.className = `room-tag ${room.isSameLan ? 'room-tag-lan' : 'room-tag-cloud'}`;
+    netTag.textContent = room.isSameLan ? '⚡ 同區網 LAN' : '☁️ 雲端';
+    top.appendChild(netTag);
+
+    const npcTag = document.createElement('span');
+    npcTag.className = 'room-tag room-tag-npc';
+    npcTag.textContent = room.npcs ? '🎯 標靶開' : '🚫 無標靶';
+    top.appendChild(npcTag);
+
+    if (room.isCurrent) {
+      const curTag = document.createElement('span');
+      curTag.className = 'room-tag room-tag-current';
+      curTag.textContent = '目前房間';
+      top.appendChild(curTag);
+    }
+
+    const meta = document.createElement('div');
+    meta.className = 'room-card-meta';
+    const namesText = room.names && room.names.length > 0 ? room.names.join('、') : '教室內同學';
+    meta.textContent = `👥 ${room.playerCount} 人在線・${namesText}`;
+
+    main.appendChild(top);
+    main.appendChild(meta);
+
+    const actionBtn = document.createElement('button');
+    actionBtn.type = 'button';
+    actionBtn.className = 'room-join-action';
+    if (room.isCurrent) {
+      actionBtn.textContent = '已在房內';
+      actionBtn.disabled = true;
+    } else {
+      actionBtn.textContent = '加入房間';
+      actionBtn.addEventListener('click', () => {
+        joinOrSwitchRoom(room.room, room.npcs);
+        closeRoomListModal();
+      });
+    }
+
+    card.appendChild(main);
+    card.appendChild(actionBtn);
+    roomListBody.appendChild(card);
+  }
+
+  if (visibleRooms.length <= 1 && !isRoomScanning) {
+    const empty = document.createElement('div');
+    empty.className = 'room-empty-state';
+    empty.textContent = lanOnly && hasLanTag
+      ? '目前同區網內尚未發現其他教室。請確認同學已開啟此頁面並連在同一個 Wi-Fi / 熱點，再按上方「🔄 手動刷新探尋」；或取消勾選「僅顯示同 LAN」查看所有線上教室。'
+      : '目前尚未發現其他開放中的教室，可按上方「🔄 手動刷新探尋」重新掃描，或在下方輸入自訂房號開新房！';
+    roomListBody.appendChild(empty);
+  }
+}
+
+async function triggerManualRoomRefresh() {
+  if (isRoomScanning) return;
+  isRoomScanning = true;
+  if (btnRefreshRooms) {
+    btnRefreshRooms.disabled = true;
+    btnRefreshRooms.textContent = '🔄 探尋中…';
+  }
+  renderRoomList();
+  try {
+    await multiplayer.discoverRooms(750);
+  } finally {
+    isRoomScanning = false;
+    if (btnRefreshRooms) {
+      btnRefreshRooms.disabled = false;
+      btnRefreshRooms.textContent = '🔄 手動刷新探尋';
+    }
+    renderRoomList();
+  }
+}
+
+function openRoomListModal() {
+  if (!roomListModal) return;
+  roomListModal.classList.remove('hidden');
+  renderRoomList();
+  triggerManualRoomRefresh();
+}
+
+function closeRoomListModal() {
+  if (!roomListModal) return;
+  roomListModal.classList.add('hidden');
+}
+
 if (btnMpJoin) {
   btnMpJoin.addEventListener('click', () => {
-    const cleanName = sanitizeNickname(mpNicknameInput ? mpNicknameInput.value : savedName);
-    const cleanRoom = sanitizeRoomCode(mpRoomInput ? mpRoomInput.value : 'PUBLIC');
-    const npcsEnabled = mpNpcToggle ? mpNpcToggle.checked : true;
-    if (mpNicknameInput) mpNicknameInput.value = cleanName;
-    if (mpRoomInput) mpRoomInput.value = cleanRoom;
-    targetManager.setNpcEnabled(npcsEnabled);
-    multiplayer.setName(cleanName);
-    remotePlayers.clearAll();
-    multiplayer.switchRoom(cleanRoom, npcsEnabled);
-    try {
-      localStorage.setItem('recess_mp_name', cleanName);
-      localStorage.setItem('recess_mp_room', cleanRoom);
-      localStorage.setItem('recess_mp_npcs', npcsEnabled ? '1' : '0');
-    } catch (_) {
-      // Ignore storage errors
-    }
+    joinOrSwitchRoom(mpRoomInput ? mpRoomInput.value : 'PUBLIC');
+  });
+}
+
+if (btnOpenRooms) {
+  btnOpenRooms.addEventListener('click', () => openRoomListModal());
+}
+
+if (btnCloseRooms) {
+  btnCloseRooms.addEventListener('click', () => closeRoomListModal());
+}
+
+if (roomListModal) {
+  roomListModal.addEventListener('click', (e) => {
+    if (e.target === roomListModal) closeRoomListModal();
+  });
+}
+
+if (btnRefreshRooms) {
+  btnRefreshRooms.addEventListener('click', () => triggerManualRoomRefresh());
+}
+
+if (roomLanOnlyToggle) {
+  roomLanOnlyToggle.addEventListener('change', () => renderRoomList());
+}
+
+if (btnCreateRoom) {
+  btnCreateRoom.addEventListener('click', () => {
+    const raw = roomCreateInput ? roomCreateInput.value.trim() : '';
+    const code = raw ? sanitizeRoomCode(raw) : `LAN${Math.floor(10 + Math.random() * 90)}`;
+    if (roomCreateInput) roomCreateInput.value = '';
+    joinOrSwitchRoom(code);
+    closeRoomListModal();
   });
 }
 
@@ -1445,6 +1616,10 @@ window.addEventListener('keydown', (e) => {
   if (tag === 'INPUT' || tag === 'TEXTAREA') return;
   if (!dossierModal.classList.contains('hidden')) {
     if (e.code === 'Escape') closeDossier();
+    return;
+  }
+  if (roomListModal && !roomListModal.classList.contains('hidden')) {
+    if (e.code === 'Escape') closeRoomListModal();
     return;
   }
   if (state.mode !== 'playing') return;

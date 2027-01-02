@@ -1,6 +1,7 @@
 import { MqttWsClient } from './mqttClient.js';
 
 const TOPIC_PREFIX = 'recess-fps/v1';
+const DIRECTORY_TOPIC = `${TOPIC_PREFIX}/_directory`;
 const BROKERS = [
   { name: 'EMQX', url: 'wss://broker.emqx.io:8084/mqtt' },
   { name: 'HiveMQ', url: 'wss://broker.hivemq.com:8884/mqtt' },
@@ -30,6 +31,15 @@ function makePlayerId() {
   return `p-${Date.now().toString(36).slice(-5)}-${Math.random().toString(36).slice(2, 7)}`;
 }
 
+function hashLanString(input) {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < input.length; i++) {
+    h ^= input.charCodeAt(i);
+    h = Math.imul(h, 0x01000193);
+  }
+  return `lan-${(h >>> 0).toString(16).padStart(8, '0')}`;
+}
+
 /**
  * Hybrid Multiplayer Transport:
  *  1) Lightweight MQTT over WSS for room discovery, presence, and 1-second WebRTC signaling.
@@ -53,6 +63,25 @@ export class MultiplayerClient {
     this.peerLastSeen = new Map(); // peerId -> timestamp (ms)
     this.p2pPeers = new Map(); // peerId -> { pc, dc, open, pendingIce, createdAt }
     this._p2pRetryAt = new Map(); // peerId -> earliest retry timestamp (ms)
+
+    // LAN discovery & room directory
+    this.lanTag = null;
+    this._lanDetectPromise = null;
+    this.discoveredRooms = new Map(); // roomCode -> { room, peers: Map<peerId, { name, lanTag, npcs, localBc, lastSeen }>, npcs, lastSeen }
+    this._heartbeatTicks = 0;
+    this._localBc = null;
+    if (typeof BroadcastChannel !== 'undefined') {
+      try {
+        this._localBc = new BroadcastChannel('recess-fps-lan-dir');
+        this._localBc.onmessage = (ev) => {
+          if (!this._destroyed && ev?.data) {
+            this._handleDirectoryMessage(ev.data, true);
+          }
+        };
+      } catch (_) {
+        this._localBc = null;
+      }
+    }
 
     this.roomConfig = { npcs: true, ts: 0 };
     this._lastLocalState = null;
@@ -112,6 +141,7 @@ export class MultiplayerClient {
       playerId: this.selfId,
       name: this.name,
       npcs: this.roomConfig.npcs,
+      lanTag: this.lanTag,
     };
   }
 
@@ -265,15 +295,29 @@ export class MultiplayerClient {
         everConnected = true;
         this.status = 'connected';
         client.subscribe(`${base}/#`);
+        client.subscribe(DIRECTORY_TOPIC);
         this._sendPresence();
+        this.detectLanTag().finally(() => {
+          if (gen === this._generation && !this._destroyed) {
+            this._publishRoomAd();
+          }
+        });
         if (this._lastLocalState) {
           this._flushFrame(true);
         }
         this._startHeartbeat(gen);
         this._emitStatus();
       },
-      onMessage: (_topic, payloadStr) => {
+      onMessage: (topic, payloadStr) => {
         if (gen !== this._generation || this._destroyed) return;
+        if (topic === DIRECTORY_TOPIC) {
+          try {
+            this._handleDirectoryMessage(JSON.parse(payloadStr), false);
+          } catch (_) {
+            // Ignore malformed directory message
+          }
+          return;
+        }
         this._handlePayload(payloadStr);
       },
       onError: () => {
@@ -299,9 +343,15 @@ export class MultiplayerClient {
 
   _startHeartbeat(gen) {
     if (this._heartbeatTimer) clearInterval(this._heartbeatTimer);
+    this._heartbeatTicks = 0;
     this._heartbeatTimer = setInterval(() => {
       if (gen !== this._generation || this._destroyed) return;
+      this._heartbeatTicks++;
       this._sendPresence();
+      if (this._heartbeatTicks % 4 === 0) {
+        this._publishRoomAd();
+        this._pruneDiscoveredRooms(25000);
+      }
       const now = Date.now();
       let changed = false;
       for (const [id, last] of [...this.peerLastSeen.entries()]) {
@@ -335,6 +385,231 @@ export class MultiplayerClient {
       payload.roomConfig = this.roomConfig;
     }
     this.client.publish(`${this._roomBase()}/presence`, JSON.stringify(payload));
+  }
+
+  // ==================== LAN ROOM DISCOVERY & DIRECTORY ====================
+  detectLanTag(timeoutMs = 1200) {
+    if (this.lanTag) return Promise.resolve(this.lanTag);
+    if (this._lanDetectPromise) return this._lanDetectPromise;
+    if (typeof RTCPeerConnection === 'undefined') return Promise.resolve(null);
+
+    this._lanDetectPromise = new Promise((resolve) => {
+      let done = false;
+      let pc = null;
+      const finish = (tag) => {
+        if (done) return;
+        done = true;
+        clearTimeout(timer);
+        if (pc) {
+          try {
+            pc.close();
+          } catch (_) {
+            // Ignore
+          }
+        }
+        if (tag) this.lanTag = tag;
+        this._lanDetectPromise = null;
+        this._emitStatus();
+        resolve(this.lanTag);
+      };
+
+      const timer = setTimeout(() => finish(null), timeoutMs);
+
+      try {
+        pc = new RTCPeerConnection(RTC_CONFIG);
+        pc.createDataChannel('lan-probe');
+        pc.onicecandidate = (ev) => {
+          const cand = ev?.candidate?.candidate;
+          if (!cand) return;
+          // Extract server-reflexive (NAT egress) IP shared by all devices on the same Wi-Fi/LAN router
+          if (cand.includes(' typ srflx')) {
+            const parts = cand.split(' ');
+            const srflxIp = parts[4];
+            if (srflxIp && srflxIp !== '0.0.0.0') {
+              finish(hashLanString(srflxIp));
+            }
+          }
+        };
+        pc.createOffer()
+          .then((offer) => pc.setLocalDescription(offer))
+          .catch(() => finish(null));
+      } catch (_) {
+        finish(null);
+      }
+    });
+
+    return this._lanDetectPromise;
+  }
+
+  _buildRoomAd() {
+    return {
+      type: 'room_ad',
+      from: this.selfId,
+      room: this.room,
+      name: this.name,
+      npcs: this.roomConfig.npcs,
+      lanTag: this.lanTag,
+      ts: Date.now(),
+    };
+  }
+
+  _publishRoomAd() {
+    if (this._destroyed) return;
+    const ad = this._buildRoomAd();
+    if (this._localBc) {
+      try {
+        this._localBc.postMessage(ad);
+      } catch (_) {
+        // Ignore
+      }
+    }
+    if (this.client && this.client.connected) {
+      this.client.publish(DIRECTORY_TOPIC, JSON.stringify(ad));
+    }
+  }
+
+  _pruneDiscoveredRooms(maxAgeMs = 20000) {
+    const cutoff = Date.now() - maxAgeMs;
+    for (const [roomCode, entry] of [...this.discoveredRooms.entries()]) {
+      for (const [peerId, p] of [...entry.peers.entries()]) {
+        if (p.lastSeen < cutoff) entry.peers.delete(peerId);
+      }
+      if (entry.peers.size === 0) {
+        this.discoveredRooms.delete(roomCode);
+      }
+    }
+  }
+
+  _handleDirectoryMessage(msg, fromLocalBc = false) {
+    if (!msg || typeof msg !== 'object') return;
+    const from = msg.from;
+    if (!from || from === this.selfId) return;
+
+    if (msg.type === 'discover_req') {
+      // Reply with our current room advertisement (small jitter avoids MQTT burst)
+      const jitter = fromLocalBc ? 5 : 15 + Math.floor(Math.random() * 140);
+      setTimeout(() => {
+        if (!this._destroyed) this._publishRoomAd();
+      }, jitter);
+      return;
+    }
+
+    if (msg.type === 'room_ad') {
+      const roomCode = sanitizeRoomCode(msg.room);
+      const now = Date.now();
+      for (const [otherCode, otherEntry] of [...this.discoveredRooms.entries()]) {
+        if (otherCode !== roomCode && otherEntry.peers.delete(from)) {
+          if (otherEntry.peers.size === 0) this.discoveredRooms.delete(otherCode);
+        }
+      }
+      let entry = this.discoveredRooms.get(roomCode);
+      if (!entry) {
+        entry = { room: roomCode, peers: new Map(), npcs: true, lastSeen: now };
+        this.discoveredRooms.set(roomCode, entry);
+      }
+      entry.peers.set(from, {
+        name: sanitizeNickname(msg.name),
+        lanTag: typeof msg.lanTag === 'string' ? msg.lanTag : null,
+        npcs: typeof msg.npcs === 'boolean' ? msg.npcs : true,
+        localBc: Boolean(fromLocalBc),
+        lastSeen: now,
+      });
+      if (typeof msg.npcs === 'boolean') entry.npcs = msg.npcs;
+      entry.lastSeen = now;
+      this.cb.onRoomListUpdate?.(this.getDiscoveredRooms());
+    }
+  }
+
+  getDiscoveredRooms() {
+    this._pruneDiscoveredRooms(25000);
+    const result = [];
+    const seenRooms = new Set();
+
+    // Always include our own current room with accurate local count
+    const ownEntry = this.discoveredRooms.get(this.room);
+    const ownNames = [this.name];
+    let ownPeerIds = new Set([this.selfId]);
+    for (const id of this.peerLastSeen.keys()) ownPeerIds.add(id);
+    if (ownEntry) {
+      for (const [id, p] of ownEntry.peers.entries()) {
+        ownPeerIds.add(id);
+        if (ownNames.length < 3 && p.name && !ownNames.includes(p.name)) {
+          ownNames.push(p.name);
+        }
+      }
+    }
+    seenRooms.add(this.room);
+    result.push({
+      room: this.room,
+      playerCount: ownPeerIds.size,
+      names: ownNames,
+      npcs: this.roomConfig.npcs,
+      isSameLan: true,
+      isCurrent: true,
+      lastSeen: Date.now(),
+    });
+
+    for (const [roomCode, entry] of this.discoveredRooms.entries()) {
+      if (seenRooms.has(roomCode) || entry.peers.size === 0) continue;
+      const names = [];
+      let isSameLan = false;
+      for (const p of entry.peers.values()) {
+        if (names.length < 3 && p.name && !names.includes(p.name)) {
+          names.push(p.name);
+        }
+        if (p.localBc || (this.lanTag && p.lanTag && p.lanTag === this.lanTag)) {
+          isSameLan = true;
+        }
+      }
+      result.push({
+        room: roomCode,
+        playerCount: entry.peers.size,
+        names,
+        npcs: entry.npcs,
+        isSameLan,
+        isCurrent: false,
+        lastSeen: entry.lastSeen,
+      });
+    }
+
+    result.sort((a, b) => {
+      if (a.isSameLan !== b.isSameLan) return a.isSameLan ? -1 : 1;
+      if (a.isCurrent !== b.isCurrent) return a.isCurrent ? -1 : 1;
+      if (b.playerCount !== a.playerCount) return b.playerCount - a.playerCount;
+      return a.room.localeCompare(b.room);
+    });
+    return result;
+  }
+
+  async discoverRooms(scanMs = 750) {
+    if (!this.lanTag) {
+      await this.detectLanTag(900);
+    }
+    this._pruneDiscoveredRooms(12000);
+    this.cb.onRoomListUpdate?.(this.getDiscoveredRooms());
+
+    const req = {
+      type: 'discover_req',
+      from: this.selfId,
+      lanTag: this.lanTag,
+      ts: Date.now(),
+    };
+    if (this._localBc) {
+      try {
+        this._localBc.postMessage(req);
+      } catch (_) {
+        // Ignore
+      }
+    }
+    if (this.client && this.client.connected) {
+      this.client.publish(DIRECTORY_TOPIC, JSON.stringify(req));
+    }
+    this._publishRoomAd();
+
+    await new Promise((r) => setTimeout(r, scanMs));
+    const list = this.getDiscoveredRooms();
+    this.cb.onRoomListUpdate?.(list);
+    return list;
   }
 
   // ==================== DIRECT WEBRTC LAN / P2P DATACHANNEL ====================
@@ -724,6 +999,14 @@ export class MultiplayerClient {
     this._destroyed = true;
     this._clearTimers();
     this._sendByeAndClose();
+    if (this._localBc) {
+      try {
+        this._localBc.close();
+      } catch (_) {
+        // Ignore
+      }
+      this._localBc = null;
+    }
     window.removeEventListener('pagehide', this._onUnload);
     window.removeEventListener('beforeunload', this._onUnload);
   }

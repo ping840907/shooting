@@ -147,6 +147,7 @@
           <span>標靶 NPC</span>
         </label>
         <button type="button" id="btn-mp-join" class="mini-btn mp-join-btn">切換</button>
+        <button type="button" id="btn-open-rooms" class="mini-btn mp-rooms-btn" title="手動刷新並探尋同區網內的教室房間">📡 區網房間</button>
       </div>
 
       <footer class="sheet-actions">
@@ -362,6 +363,40 @@
       </nav>
 
       <div class="dossier-body" id="dossier-body"></div>
+    </div>
+  </div>
+
+  <!-- LAN Room Discovery Modal -->
+  <div id="room-list-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="room-list-title">
+    <div class="dossier-dialog room-dialog">
+      <header class="dossier-header">
+        <div>
+          <span class="dossier-tag">LAN ROOM DISCOVERY</span>
+          <h2 id="room-list-title">📡 區網房間列表</h2>
+        </div>
+        <button type="button" id="btn-close-rooms" class="close-btn" aria-label="關閉房間列表">✕</button>
+      </header>
+
+      <div class="room-list-toolbar">
+        <div class="room-toolbar-left">
+          <span class="room-lan-status" id="room-lan-status">⚡ 準備探尋同區網教室…</span>
+          <label class="room-lan-filter" title="只顯示與你在同一個 Wi-Fi / 區網路由器下的房間">
+            <input type="checkbox" id="room-lan-only-toggle" checked />
+            <span>僅顯示同 LAN</span>
+          </label>
+        </div>
+        <button type="button" id="btn-refresh-rooms" class="room-refresh-btn">🔄 手動刷新探尋</button>
+      </div>
+
+      <div class="room-list-body" id="room-list-body" aria-live="polite"></div>
+
+      <footer class="room-list-footer">
+        <span>💡 同 Wi-Fi / 熱點下的玩家可按「手動刷新探尋」找到彼此的教室</span>
+        <div class="room-create-row">
+          <input type="text" id="room-create-input" class="mp-input mp-room-input" maxlength="12" placeholder="自訂房號" autocomplete="off" />
+          <button type="button" id="btn-create-room" class="mini-btn mp-join-btn">➕ 開新房</button>
+        </div>
+      </footer>
     </div>
   </div>
 
