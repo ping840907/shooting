@@ -779,6 +779,8 @@ function resolvePlayerPosition(pos, allowOverLowDesks = false, barriers = [], ac
   for (const col of colliders) {
     // Allow Dog Pounce to leap over low desks/podium, but still block on tall cover!
     if (allowOverLowDesks && !col.isTall && col.box.max.y <= 1.15) continue;
+    // Overhead collider (e.g. door lintel) does not block a player walking underneath.
+    if (col.box.min.y > feetY + 1.5) continue;
     // Feet above a desk top: walk across it instead of colliding with its side.
     if (col.type === 'desk' && feetY >= col.box.max.y - 0.08) continue;
     const b = col.box;
