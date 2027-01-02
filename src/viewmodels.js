@@ -489,8 +489,8 @@ export class ViewmodelRig {
     this.dashAnimTimer = 0.34;
   }
 
-  triggerDogPounce(duration = 0.46) {
-    this.pounceTimer = duration;
+  triggerDogPounce(duration = 0.4) {
+    this.pounceTimer = Math.max(0.14, duration * 0.82);
   }
 
   triggerDogTailWhip(duration = 0.52) {

@@ -380,8 +380,11 @@ export class RemotePlayerManager {
       const t = rp.target;
       const b = rp.bundle;
 
-      // Smooth position, yaw & head pitch interpolation
-      t.pivot.position.lerp(rp.goalPos, kPos);
+      // Smooth position, yaw & head pitch interpolation (fast Y settle on landing!)
+      t.pivot.position.x += (rp.goalPos.x - t.pivot.position.x) * kPos;
+      t.pivot.position.z += (rp.goalPos.z - t.pivot.position.z) * kPos;
+      const kY = rp.goalPos.y <= 0.05 && !rp.pounce ? Math.min(1, 1 - Math.exp(-dt * 36)) : kPos;
+      t.pivot.position.y += (rp.goalPos.y - t.pivot.position.y) * kY;
       let diff = rp.goalYaw - t.pivot.rotation.y;
       diff = Math.atan2(Math.sin(diff), Math.cos(diff));
       t.pivot.rotation.y += diff * kYaw;

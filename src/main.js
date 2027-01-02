@@ -1962,7 +1962,13 @@ function animate() {
 
         if (pRatio >= 1) {
           d.pounceActive = false;
+          camera.position.y = DOG_EYE_HEIGHT;
           state.mpSendAccum = 1;
+          // Clear stale pounce:true in multiplayer._lastLocalState BEFORE sendFx('dog_pounce') flushes it!
+          if (multiplayer._lastLocalState) {
+            multiplayer._lastLocalState.pounce = false;
+            multiplayer._lastLocalState.y = 0;
+          }
           const landPos = camera.position.clone();
           landPos.y = 0.14;
           weapons.triggerDogPounceLand(landPos);
@@ -2080,7 +2086,11 @@ function animate() {
           charge: chargeAmt,
           action: animAction,
           actionP: animP,
-          pounce: Boolean(state.activeChar === 'dog' && state.dog.pounceActive),
+          pounce: Boolean(
+            state.activeChar === 'dog' &&
+            state.dog.pounceActive &&
+            state.dog.pounceTime < state.dog.pounceDuration * 0.85
+          ),
           storm: false,
           guard,
           silenced: state.silenceTimer > 0,

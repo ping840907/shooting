@@ -531,7 +531,8 @@ export function poseCharacter(model, state) {
       bodyPitch = -0.22;
     }
 
-    approach(r.body.rotation, 'x', down ? 0 : bodyPitch, kFast);
+    const kLand = Math.min(1, 1 - Math.exp(-dt * 38));
+    approach(r.body.rotation, 'x', down ? 0 : bodyPitch, isPounce ? kFast : kLand);
     approach(r.body.rotation, 'y', down ? 0 : bodyYaw, isTailWhip ? kFast : k);
     if (r.midSpine) {
       const spineTarget = down ? 0 : isTailWhip ? 1.18 * curl : isStorm ? Math.sin(time * 22 + phase) * 0.22 : Math.sin(time * 11 + phase) * 0.08 * walk;
@@ -542,7 +543,7 @@ export function poseCharacter(model, state) {
       approach(r.rear.rotation, 'y', rearTarget, isTailWhip ? kFast : k);
       approach(r.rear.rotation, 'z', down ? 0 : isTailWhip ? -0.18 * curl : 0, isTailWhip ? kFast : k);
     }
-    r.legs.forEach((l, i) => approach(l.rotation, 'x', legTargets[i], kFast));
+    r.legs.forEach((l, i) => approach(l.rotation, 'x', legTargets[i], isPounce ? kFast : kLand));
     const hop = isLick ? Math.sin(actP * Math.PI) * 0.08 : isTailWhip ? curl * 0.07 : 0;
     const bob = down ? 0 : Math.abs(Math.sin(time * gallopFreq + phase)) * 0.03 * (isStorm ? 1 : walk) + Math.sin(time * 2.4 + phase) * 0.006;
     r.body.position.y = 0.42 + bob + hop;
