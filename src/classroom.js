@@ -800,7 +800,8 @@ export function buildClassroom(scene) {
   const addWallBox = (x0, x1, y0, y1, z0, z1, mat, solid = true) => {
     const m = new THREE.Mesh(new THREE.BoxGeometry(x1 - x0, y1 - y0, z1 - z0), mat);
     m.position.set((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2);
-    m.receiveShadow = true;
+    // Avoid classroom furniture shadows bleeding onto the corridor-facing walls.
+    m.receiveShadow = false;
     roomGroup.add(m);
     coverMeshes.push(m);
     if (solid) {
