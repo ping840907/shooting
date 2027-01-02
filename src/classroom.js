@@ -820,11 +820,22 @@ export function buildClassroom(scene) {
   const WX0 = W / 2 - 0.15;
   const WX1 = W / 2 + 0.15;
   const segEdges = [Z_FRONT - 0.3, doorZs[0] - DOOR_HALF, doorZs[0] + DOOR_HALF, doorZs[1] - DOOR_HALF, doorZs[1] + DOOR_HALF, Z_BACK + 0.3];
+  const addInnerShadowFace = (y0, y1, z0, z1) => {
+    const face = new THREE.Mesh(new THREE.PlaneGeometry(z1 - z0, y1 - y0), wallCreamMat);
+    face.rotation.y = -Math.PI / 2;
+    face.position.set(WX0 - 0.005, (y0 + y1) / 2, (z0 + z1) / 2);
+    face.receiveShadow = true;
+    roomGroup.add(face);
+  };
   addWallBox(WX0, WX1, 0, H, segEdges[0], segEdges[1], wallCreamMat).castShadow = true;
+  addInnerShadowFace(0, H, segEdges[0], segEdges[1]);
   addWallBox(WX0, WX1, 0, H, segEdges[2], segEdges[3], wallCreamMat).castShadow = true;
+  addInnerShadowFace(0, H, segEdges[2], segEdges[3]);
   addWallBox(WX0, WX1, 0, H, segEdges[4], segEdges[5], wallCreamMat).castShadow = true;
+  addInnerShadowFace(0, H, segEdges[4], segEdges[5]);
   doorZs.forEach((dz) => {
     addWallBox(WX0, WX1, DOOR_H, H, dz - DOOR_HALF, dz + DOOR_HALF, wallCreamMat).castShadow = true;
+    addInnerShadowFace(DOOR_H, H, dz - DOOR_HALF, dz + DOOR_HALF);
     [-1, 1].forEach((sd) => {
       addWallBox(WX0 - 0.03, WX1 + 0.03, 0, DOOR_H, dz + sd * DOOR_HALF - 0.05, dz + sd * DOOR_HALF + 0.05, darkWoodMat, false);
     });
