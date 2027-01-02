@@ -198,6 +198,8 @@ export class GamepadController {
       }
       if (attackNow && !this._prev.attack) {
         this.cb.onSkill?.('attack');
+      } else if (!attackNow && this._prev.attack) {
+        this.cb.onSkillRelease?.('attack');
       }
       if (ultNow && !this._prev.ult) {
         this.cb.onSkill?.('ult');

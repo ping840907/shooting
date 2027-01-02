@@ -467,18 +467,26 @@ export class WeaponSystem {
     });
   }
 
-  castKaiSkill1() {
-    // Open-palm 5-finger simultaneous burst with slight spread (each can ricochet once)
+  castKaiSkill1(chargeRatio = 0) {
+    // Open-palm 5-finger simultaneous burst with hold-to-charge:
+    // Charging tightens spread, boosts speed, and increases damage & score!
+    const c = THREE.MathUtils.clamp(chargeRatio, 0, 1);
     this.kaiRulerBurstTimer = 0.35;
+    this.viewmodels.setKaiFanCharge(0);
     this.viewmodels.triggerFiveFingerBurst();
-    sound.playRubberSnap(0.65);
-    this.viewmodels.triggerFireRecoil(0.14);
-    this.aim.addRecoil(0.025, 0);
+    sound.playRubberSnap(0.55 + c * 0.45);
+    this.viewmodels.triggerFireRecoil(0.13 + c * 0.1);
+    this.aim.addRecoil(0.022 + c * 0.02, 0);
 
     const baseDir = this._getAimDir();
     const rightAxis = new THREE.Vector3(1, 0, 0).applyQuaternion(this.camera.quaternion);
     const upAxis = new THREE.Vector3(0, 1, 0).applyQuaternion(this.camera.quaternion);
     const start = this.viewmodels.getMuzzleWorldPos(this.camera);
+
+    const spreadScale = THREE.MathUtils.lerp(1.05, 0.45, c);
+    const speed = 22 + c * 15;
+    const damage = Math.round(18 + c * 14);
+    const hitScore = Math.round(12 + c * 12);
 
     const spreads = [
       [-0.075, 0.018],
@@ -491,33 +499,33 @@ export class WeaponSystem {
     spreads.forEach(([sx, sy], idx) => {
       const dir = baseDir
         .clone()
-        .addScaledVector(rightAxis, sx + (Math.random() - 0.5) * 0.012)
-        .addScaledVector(upAxis, sy + (Math.random() - 0.5) * 0.012)
+        .addScaledVector(rightAxis, sx * spreadScale + (Math.random() - 0.5) * 0.01 * spreadScale)
+        .addScaledVector(upAxis, sy * spreadScale + (Math.random() - 0.5) * 0.01 * spreadScale)
         .normalize();
       const bandStart = start.clone().addScaledVector(rightAxis, sx * 0.9);
-      const bandVel = dir.multiplyScalar(25);
+      const bandVel = dir.multiplyScalar(speed);
       const colorHex = RAINBOW_COLORS[idx % RAINBOW_COLORS.length];
 
       this._spawnRubberBand({
         start: bandStart,
         vel: bandVel,
-        charge: 0.4,
+        charge: 0.35 + c * 0.65,
         team: 'player',
         ownerId: 'player-kai',
         colorHex,
         radius: 0.058,
         tube: 0.015,
         scale: [1, 1, 1],
-        gravity: 4.5,
-        damage: 24,
-        hitScore: 14,
+        gravity: 4.5 - c * 1.4,
+        damage,
+        hitScore,
         tagOutBonus: 0,
         showPoints: false,
         bouncesLeft: 1,
         restitution: 0.82,
         quietBounce: true,
         life: 2.6,
-        comic: '啪！',
+        comic: c >= 0.75 ? '滿力五連啪！' : '啪！',
         color: '#ffb703',
         emitFx: false,
       });

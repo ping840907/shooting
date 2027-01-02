@@ -158,6 +158,9 @@ const state = {
   chargeTime: 0,
   kaiQueuedRatio: null,
   kaiOverstretched: false,
+  kaiFanCharging: false,
+  kaiFanChargeTime: 0,
+  kaiFanHeldSources: new Set(),
   primaryHeldSources: new Set(), // 'gamepad' | 'button' | 'mouse' -> allows simultaneous multi-input hold!
   primaryCd: 0,
   silenceTimer: 0,
@@ -403,6 +406,177 @@ multiplayer.start(savedRoom);
 
 if (import.meta.env.DEV) {
   window.__targets = targetManager;
+  window.__inspect = {
+    enterPlay: (char = 'kai') => {
+      selectCharacter(char);
+      state.mode = 'playing';
+      startScreen.classList.add('hidden');
+      hud.classList.remove('hidden');
+      hud.setAttribute('aria-hidden', 'false');
+      resizeRenderer();
+      const eyeH = (MOVE_PROFILES[char] || MOVE_PROFILES.kai).eyeHeight;
+      camera.position.set(0, eyeH, 7.2);
+      aimController._applyCameraRotation(0, 0);
+    },
+    setChar: (char) => selectCharacter(char),
+    setFirstPersonPose: (char, mode) => {
+      selectCharacter(char);
+      state.isCharging = false;
+      state.kaiFanCharging = false;
+      viewmodels.setCharge(0);
+      viewmodels.setKaiFanCharge(0);
+      viewmodels.setKaiCradleVisual(false);
+      viewmodels.setShieldVisual(false);
+      viewmodels.fiveFingerTimer = 0;
+      viewmodels.clapTimer = 0;
+      viewmodels.rapidTimer = 0;
+      viewmodels.beamTimer = 0;
+      viewmodels.lickTimer = 0;
+      viewmodels.pounceTimer = 0;
+      viewmodels.tailWhipTimer = 0;
+      if (mode === 'kai_charge') { state.isCharging = true; state.chargeTime = 0.75; viewmodels.setCharge(0.8); }
+      else if (mode === 'kai_fan_charge') { state.kaiFanCharging = true; state.kaiFanChargeTime = 0.75; viewmodels.setKaiFanCharge(0.85); }
+      else if (mode === 'kai_fan') { viewmodels.fiveFingerTimer = 0.25; }
+      else if (mode === 'kai_cradle') { viewmodels.setKaiCradleVisual(true); }
+      else if (mode === 'chalky_clap') { viewmodels.clapTimer = 0.3; }
+      else if (mode === 'bang_rapid') { viewmodels.rapidTimer = 2.0; }
+      else if (mode === 'bang_shield') { viewmodels.setShieldVisual(true); }
+      else if (mode === 'dog_lick') { viewmodels.lickTimer = 0.12; }
+      else if (mode === 'dog_pounce') { viewmodels.pounceTimer = 0.3; }
+      else if (mode === 'dog_tailwhip') { viewmodels.tailWhipDuration = 0.52; viewmodels.tailWhipTimer = 0.26; }
+    },
+    poseThirdPerson: (kind, opts = {}) => {
+      // Spawn/update a clean showcase remote player right in front of the camera for visual inspection!
+      const id = 'inspect-model';
+      remotePlayers.clearAll();
+      targetManager.setNpcEnabled(false);
+      viewmodels.root.visible = false;
+      hud.classList.add('hidden');
+      camera.position.set(0, 1.15, 3.2);
+      aimController._applyCameraRotation(0, -0.06);
+      remotePlayers.upsertState({
+        from: id,
+        name: `${kind}:${opts.action || opts.guard || (opts.charge ? 'charge' : 'idle')}`,
+        char: kind,
+        x: 0,
+        y: 0,
+        z: 0.7,
+        yaw: opts.yaw ?? 0.38,
+        pitch: opts.pitch ?? 0,
+        speed: opts.speed ?? 0,
+        charge: opts.charge ?? 0,
+        action: opts.action ?? null,
+        actionP: opts.actionP ?? -1,
+        pounce: Boolean(opts.pounce),
+        storm: Boolean(opts.storm),
+        guard: opts.guard ?? null,
+        silenced: Boolean(opts.silenced),
+      });
+      // Advance a few frames so lerp settles immediately
+      for (let i = 0; i < 30; i++) remotePlayers.update(0.05, 1.5 + i * 0.05);
+    },
+    renderOnce: () => {
+      renderer.render(scene, camera);
+    },
+    tickFirstPerson: (steps = 20) => {
+      for (let i = 0; i < steps; i++) viewmodels.update(0.03, 1.0 + i * 0.03);
+      renderer.render(scene, camera);
+    },
+    restoreHud: () => {
+      viewmodels.root.visible = true;
+      hud.classList.remove('hidden');
+      remotePlayers.clearAll();
+    },
+  };
+  const qaMode = new URLSearchParams(location.search).get('qa');
+  if (qaMode && /^sheet[123]$/.test(qaMode)) {
+    setTimeout(() => {
+      const sheet = document.createElement('canvas');
+      sheet.id = 'qa-sheet';
+      sheet.width = 1280;
+      sheet.height = 720;
+      sheet.style.cssText = 'position:fixed;inset:0;width:100vw;height:100vh;z-index:99999;background:#111;';
+      document.body.appendChild(sheet);
+      const ctx = sheet.getContext('2d');
+      ctx.fillStyle = '#14191f';
+      ctx.fillRect(0, 0, 1280, 720);
+
+      const drawTile = (idx, cols, rows, label) => {
+        const w = Math.floor(1280 / cols);
+        const h = Math.floor(720 / rows);
+        const col = idx % cols;
+        const row = Math.floor(idx / cols);
+        const x = col * w;
+        const y = row * h;
+        ctx.drawImage(canvas, 0, 0, canvas.width, canvas.height, x + 2, y + 2, w - 4, h - 4);
+        ctx.fillStyle = 'rgba(18, 22, 28, 0.86)';
+        ctx.fillRect(x + 2, y + 2, w - 4, 28);
+        ctx.fillStyle = '#ffe066';
+        ctx.font = 'bold 16px "Noto Sans TC", sans-serif';
+        ctx.fillText(label, x + 10, y + 21);
+        ctx.strokeStyle = '#ffd166';
+        ctx.lineWidth = 2;
+        ctx.strokeRect(x + 1, y + 1, w - 2, h - 2);
+      };
+
+      if (qaMode === 'sheet1') {
+        window.__inspect.enterPlay('kai');
+        hud.classList.add('hidden');
+        const list = [
+          ['kai', 'kai_charge', '1P Kai Charge'],
+          ['kai', 'kai_fan_charge', '1P Kai 5-Finger Charge'],
+          ['kai', 'kai_cradle', '1P Kai Cradle'],
+          ['chalky', 'chalky_clap', '1P Chalky Clap'],
+          ['bang', 'bang_rapid', '1P Bang Rapid'],
+          ['bang', 'bang_shield', '1P Bang Shield'],
+          ['dog', 'dog_lick', '1P Dog Lick'],
+          ['dog', 'dog_pounce', '1P Dog Pounce'],
+          ['dog', 'dog_tailwhip', '1P Dog TailWhip (U)'],
+        ];
+        list.forEach(([ch, m, label], i) => {
+          window.__inspect.setFirstPersonPose(ch, m);
+          const steps = m.startsWith('dog_') || m === 'chalky_clap' ? 2 : 18;
+          window.__inspect.tickFirstPerson(steps);
+          drawTile(i, 3, 3, label);
+        });
+      } else if (qaMode === 'sheet2') {
+        window.__inspect.enterPlay('kai');
+        const list = [
+          ['kai', { charge: 0.9, yaw: 0.45 }, '3P Kai Charge (No Ruler)'],
+          ['kai', { action: 'fan_charge', actionP: 0.5, charge: 0.9, yaw: 0.35 }, '3P Kai 5-Finger Charge'],
+          ['kai', { guard: 'cradle', yaw: 0.35 }, '3P Kai Cradle'],
+          ['kai', { action: 'megaball', actionP: 0.35, yaw: 0.4 }, '3P Kai Megaball'],
+          ['chalky', { action: 'primary', actionP: 0.7, yaw: 0.45 }, '3P Chalky Primary'],
+          ['chalky', { action: 'eraser', actionP: 0.35, yaw: 0.4 }, '3P Chalky Eraser'],
+          ['chalky', { action: 'barrier', actionP: 0.6, yaw: 0.35 }, '3P Chalky Barrier'],
+          ['chalky', { action: 'smoke_ult', actionP: 0.5, yaw: 0.35 }, '3P Chalky Smoke Ult'],
+        ];
+        list.forEach(([k, opts, label], i) => {
+          window.__inspect.poseThirdPerson(k, opts);
+          window.__inspect.renderOnce();
+          drawTile(i, 4, 2, label);
+        });
+      } else if (qaMode === 'sheet3') {
+        window.__inspect.enterPlay('kai');
+        const list = [
+          ['bang', { action: 'primary', actionP: 0.5, yaw: 0.45 }, '3P Bang Primary'],
+          ['bang', { action: 'rapid', actionP: 0.5, yaw: 0.35 }, '3P Bang Rapid'],
+          ['bang', { guard: 'shield', yaw: 0.35 }, '3P Bang Shield'],
+          ['bang', { action: 'paper_plane', actionP: 0.7, yaw: 0.45 }, '3P Bang Paper Plane'],
+          ['dog', { action: 'primary', actionP: 0.5, yaw: 0.55 }, '3P Dog Lick'],
+          ['dog', { action: 'tailwhip', actionP: 0.5, yaw: -0.55 }, '3P Dog TailWhip (U)'],
+          ['dog', { pounce: true, yaw: 0.75 }, '3P Dog Pounce'],
+          ['kai', { silenced: true, pitch: 0.6, yaw: 0.35 }, '3P Silenced + LookUp'],
+        ];
+        list.forEach(([k, opts, label], i) => {
+          window.__inspect.poseThirdPerson(k, opts);
+          window.__inspect.renderOnce();
+          drawTile(i, 4, 2, label);
+        });
+      }
+      sheet.dataset.ready = '1';
+    }, 350);
+  }
   // ?demo=enemy：每 3.2 秒讓所有標靶角色輪流施放招式（僅開發環境，方便視覺檢查）
   if (new URLSearchParams(location.search).get('demo') === 'enemy') {
     const order = { kai: ['primary', 'fan', 'cradle'], chalky: ['primary', 'eraser', 'barrier'], bang: ['primary', 'rapid', 'shield'], dog: ['primary', 'pounce', 'tailwhip'] };
@@ -487,9 +661,18 @@ const gamepadController = new GamepadController({
     if (slot === 'defense') {
       castSkill(state.activeChar === 'dog' ? 'skill1' : 'skill2');
     } else if (slot === 'attack') {
-      castSkill(state.activeChar === 'dog' ? 'skill2' : 'skill1');
+      if (state.activeChar === 'kai') {
+        startKaiFanCharge('gamepad');
+      } else {
+        castSkill(state.activeChar === 'dog' ? 'skill2' : 'skill1');
+      }
     } else {
       castSkill(slot);
+    }
+  },
+  onSkillRelease: (slot) => {
+    if (slot === 'attack' && state.activeChar === 'kai') {
+      releaseKaiFanCharge('gamepad');
     }
   },
   onJump: () => triggerJump(),
@@ -725,6 +908,7 @@ function selectCharacter(charId) {
   if (!CHARACTERS[charId]) return;
   state.activeChar = charId;
   state.isCharging = false;
+  cancelKaiFanCharge();
   state.chargeTime = 0;
   state.kaiQueuedRatio = null;
   state.kaiOverstretched = false;
@@ -915,10 +1099,53 @@ function showLockHint(text) {
 
 function isPrimaryLocked() {
   if (state.silenceTimer > 0) return true;
+  if (state.kaiFanCharging) return true;
   if (weapons.isDogStormActive()) return true;
   if (state.activeChar === 'kai' && weapons.isKaiSkillBusy()) return true;
   if (state.activeChar === 'bang' && weapons.isBangRapidActive()) return true;
   return false;
+}
+
+function cancelKaiFanCharge() {
+  if (!state.kaiFanCharging && state.kaiFanHeldSources.size === 0) return;
+  state.kaiFanCharging = false;
+  state.kaiFanChargeTime = 0;
+  state.kaiFanHeldSources.clear();
+  btnSkill1.classList.remove('is-charging');
+  viewmodels.setKaiFanCharge(0);
+}
+
+function startKaiFanCharge(source = 'button') {
+  if (state.mode !== 'playing' || state.activeChar !== 'kai') return;
+  sound.ensureContext();
+  if (state.silenceTimer > 0) {
+    showLockHint('🚫 被小黃封技中，暫時無法使用技能！');
+    return;
+  }
+  if (state.cooldowns.kai.skill1 > 0) return;
+  cancelKaiCradleWithCooldown(false);
+  interruptPrimary();
+  state.kaiFanHeldSources.add(source);
+  if (!state.kaiFanCharging) {
+    state.kaiFanCharging = true;
+    state.kaiFanChargeTime = 0;
+    btnSkill1.classList.add('is-charging');
+  }
+}
+
+function releaseKaiFanCharge(source = 'button') {
+  state.kaiFanHeldSources.delete(source);
+  if (!state.kaiFanCharging || state.kaiFanHeldSources.size > 0) return;
+  const ratio = Math.min(1, state.kaiFanChargeTime / 0.9);
+  state.kaiFanCharging = false;
+  state.kaiFanChargeTime = 0;
+  btnSkill1.classList.remove('is-charging');
+  viewmodels.setKaiFanCharge(0);
+  if (state.mode !== 'playing' || state.activeChar !== 'kai' || state.silenceTimer > 0) return;
+  if (state.cooldowns.kai.skill1 > 0) return;
+  state.cooldowns.kai.skill1 = CHARACTERS.kai.skills.skill1.cooldown;
+  triggerLocalAnim('fan', 0.5);
+  weapons.castKaiSkill1(ratio);
 }
 
 /**
@@ -1467,6 +1694,7 @@ document.getElementById('btn-back-menu').addEventListener('click', () => {
   state.pressedCodes.clear();
   state.primaryHeldSources.clear();
   state.isCharging = false;
+  cancelKaiFanCharge();
   state.chargeTime = 0;
   state.kaiQueuedRatio = null;
   state.kaiOverstretched = false;
@@ -1569,7 +1797,42 @@ if (comicPopToggle) {
 
 // Multi-touch simultaneous skill & jump buttons (work while holding #move-pad or #btn-fire!)
 if (btnJump) bindMultiTouchButton(btnJump, () => triggerJump());
-bindMultiTouchButton(btnSkill1, () => castSkill('skill1'));
+
+let skill1PointerId = null;
+btnSkill1.addEventListener('pointerdown', (e) => {
+  e.preventDefault();
+  e.stopPropagation();
+  btnSkill1.dataset.lastPtrAt = String(Date.now());
+  btnSkill1.blur();
+  if (state.activeChar === 'kai') {
+    if (skill1PointerId !== null) return;
+    skill1PointerId = e.pointerId;
+    btnSkill1.setPointerCapture(e.pointerId);
+    startKaiFanCharge('button');
+  } else {
+    castSkill('skill1');
+  }
+});
+btnSkill1.addEventListener('pointerup', (e) => {
+  if (e.pointerId === skill1PointerId) {
+    skill1PointerId = null;
+    releaseKaiFanCharge('button');
+  }
+});
+btnSkill1.addEventListener('pointercancel', (e) => {
+  if (e.pointerId === skill1PointerId) {
+    skill1PointerId = null;
+    releaseKaiFanCharge('button');
+  }
+});
+btnSkill1.addEventListener('click', (e) => {
+  const last = Number(btnSkill1.dataset.lastPtrAt || 0);
+  if (Date.now() - last < 380) return;
+  e.stopPropagation();
+  btnSkill1.blur();
+  castSkill('skill1');
+});
+
 bindMultiTouchButton(btnSkill2, () => castSkill('skill2'));
 bindMultiTouchButton(btnSkillUlt, () => castSkill('ult'));
 
@@ -1694,7 +1957,10 @@ window.addEventListener('keydown', (e) => {
     else if (code === 'Digit2') selectCharacter('chalky');
     else if (code === 'Digit3') selectCharacter('bang');
     else if (code === 'Digit4') selectCharacter('dog');
-    else if (code === 'KeyQ') castSkill('skill1');
+    else if (code === 'KeyQ') {
+      if (state.activeChar === 'kai') startKaiFanCharge('keyboard');
+      else castSkill('skill1');
+    }
     else if ((code === 'ShiftLeft' || code === 'ShiftRight') && state.activeChar === 'dog') castSkill('skill1');
     else if (code === 'KeyE') castSkill('skill2');
     else if (code === 'KeyF') castSkill('ult');
@@ -1710,6 +1976,9 @@ window.addEventListener('keydown', (e) => {
 window.addEventListener('keyup', (e) => {
   const code = e.code;
   state.pressedCodes.delete(code);
+  if (code === 'KeyQ') {
+    releaseKaiFanCharge('keyboard');
+  }
 });
 
 // Prevent stuck keys when window loses focus
@@ -1717,6 +1986,8 @@ function clearAllHeldInputs() {
   state.pressedCodes.clear();
   state.kaiQueuedRatio = null;
   state.kaiOverstretched = false;
+  cancelKaiFanCharge();
+  skill1PointerId = null;
   if (state.primaryHeldSources.size > 0) {
     state.primaryHeldSources.clear();
     if (state.isCharging) {
@@ -2067,10 +2338,15 @@ function animate() {
         const profile = MOVE_PROFILES[state.activeChar] || MOVE_PROFILES.kai;
         const feetY = Math.max(0, camera.position.y - profile.eyeHeight);
         const guard = weapons.isKaiCradleActive() ? 'cradle' : (weapons.isShieldActive() ? 'shield' : null);
-        const chargeAmt = state.activeChar === 'kai' && state.isCharging ? r2(Math.min(1, state.chargeTime / 0.95)) : 0;
+        const isFanCharge = state.activeChar === 'kai' && state.kaiFanCharging;
+        const chargeAmt = state.activeChar === 'kai' && state.isCharging
+          ? r2(Math.min(1, state.chargeTime / 0.95))
+          : isFanCharge
+            ? r2(Math.min(1, state.kaiFanChargeTime / 0.9))
+            : 0;
         const isRapid = state.activeChar === 'bang' && weapons.isBangRapidActive();
-        const animAction = isRapid ? 'rapid' : state.localAnim.action;
-        const animP = isRapid
+        const animAction = isRapid ? 'rapid' : isFanCharge ? 'fan_charge' : state.localAnim.action;
+        const animP = isRapid || isFanCharge
           ? 0.5
           : state.localAnim.action && state.localAnim.dur > 0
             ? r2(Math.min(1, state.localAnim.t / state.localAnim.dur))
@@ -2171,6 +2447,18 @@ function animate() {
       sound.playRubberOof();
       aimController.addShake(0.032);
       spawnComicPop('哎呀！彈到自己大拇指！', null, '#ff9aa2', 1.05);
+    }
+  } else if (state.activeChar === 'kai' && state.kaiFanCharging) {
+    if (state.silenceTimer > 0) {
+      cancelKaiFanCharge();
+    } else {
+      state.kaiFanChargeTime += dt;
+      const clamped = Math.min(1, state.kaiFanChargeTime / 0.9);
+      viewmodels.setKaiFanCharge(clamped);
+      const dashTotal = 150.8;
+      reticleCharge.style.strokeDashoffset = String(dashTotal * (1 - clamped));
+      passiveBarFill.style.width = `${clamped * 100}%`;
+      passiveLabel.textContent = `五指齊射蓄力 ${Math.round(clamped * 100)}%｜放開齊射！`;
     }
   } else {
     reticleCharge.style.strokeDashoffset = '150.8';

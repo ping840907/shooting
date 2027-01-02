@@ -192,9 +192,9 @@ export function createSilenceVisual(model) {
   const group = new THREE.Group();
   const h = model.height;
 
-  // 1) Rotating purple prohibition halo + slash + 3 orbiting dizzy stars above head
+  // 1) Rotating purple prohibition halo + slash + 3 orbiting dizzy stars right above head
   const halo = new THREE.Group();
-  halo.position.set(0, h + 0.34, 0);
+  halo.position.set(0, h + 0.14, 0);
 
   const ringMat = new THREE.MeshBasicMaterial({ color: 0xc084fc, transparent: true, opacity: 0.94 });
   const ring = new THREE.Mesh(new THREE.TorusGeometry(0.44, 0.045, 8, 24), ringMat);
@@ -250,7 +250,7 @@ export function updateSilenceVisual(silenceGroup, elapsed) {
   const { halo, auraRing, badge, baseHeight } = silenceGroup.userData || {};
   if (halo) {
     halo.rotation.y = elapsed * 4.8;
-    halo.position.y = baseHeight + 0.34 + Math.sin(elapsed * 7) * 0.05;
+    halo.position.y = baseHeight + 0.14 + Math.sin(elapsed * 7) * 0.04;
   }
   if (auraRing) {
     const sweep = 0.5 + 0.5 * Math.sin(elapsed * 6.5);

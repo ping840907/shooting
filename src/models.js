@@ -207,10 +207,6 @@ function buildKid(kind, p) {
     const bigBand = part(new THREE.TorusGeometry(0.1, 0.014, 6, 16), band, 0, -0.02, 0.04);
     bigBand.rotation.y = Math.PI / 2;
     armR.userData.hand.add(bigBand);
-    // 左手木尺
-    const ruler = part(new THREE.BoxGeometry(0.045, 0.34, 0.012), makeMat(ctx.mats, '#e9c46a'), 0, -0.02, 0.03);
-    ruler.rotation.x = -0.5;
-    armL.userData.hand.add(ruler);
   } else if (kind === 'chalky') {
     const hair = addHairCap(ctx, skull, p.hair);
     [-1, 1].forEach((s) => {
@@ -542,6 +538,9 @@ export function poseCharacter(model, state) {
       const rearTarget = down ? 0 : isTailWhip ? 1.48 * curl : isStorm ? Math.sin(time * 22 + phase - 0.6) * 0.26 : Math.sin(time * 11 + phase - 0.5) * 0.1 * walk;
       approach(r.rear.rotation, 'y', rearTarget, isTailWhip ? kFast : k);
       approach(r.rear.rotation, 'z', down ? 0 : isTailWhip ? -0.18 * curl : 0, isTailWhip ? kFast : k);
+      // Slight outward U-arc offset during Tail Whip so hindquarters never self-clip with chest
+      approach(r.rear.position, 'x', down ? 0 : isTailWhip ? -0.16 * curl : 0, isTailWhip ? kFast : k);
+      approach(r.rear.position, 'z', down ? -0.15 : isTailWhip ? -0.15 + 0.06 * curl : -0.15, isTailWhip ? kFast : k);
     }
     r.legs.forEach((l, i) => approach(l.rotation, 'x', legTargets[i], isPounce ? kFast : kLand));
     const hop = isLick ? Math.sin(actP * Math.PI) * 0.08 : isTailWhip ? curl * 0.07 : 0;
@@ -557,8 +556,8 @@ export function poseCharacter(model, state) {
           ? Math.sin(time * 28 + phase) * 1.05
           : Math.sin(time * (8 + walk * 6) + phase) * 0.55;
     approach(r.tail.rotation, 'y', wag, isTailWhip || isStorm ? 0.85 : 0.5);
-    approach(r.tail.rotation, 'x', down ? 0.4 : isTailWhip ? -1.18 : -0.6, kFast);
-    const tailScale = isTailWhip ? 1.45 : isStorm ? 1.2 : 1.0;
+    approach(r.tail.rotation, 'x', down ? 0.4 : isTailWhip ? -1.32 : -0.6, kFast);
+    const tailScale = isTailWhip ? 1.55 : isStorm ? 1.2 : 1.0;
     approach(r.tail.scale, 'x', tailScale, kFast);
     approach(r.tail.scale, 'y', tailScale, kFast);
     approach(r.tail.scale, 'z', tailScale, kFast);
@@ -678,14 +677,14 @@ export function poseCharacter(model, state) {
       armRz -= pulse;
       torsoX -= 0.1;
     }
-  } else if (charge > 0.02 && model.kind === 'kai') {
-    // 阿凱：雙手拉開蓄力橡皮筋（左手前伸瞄準、右手拉向臉側）
+  } else if (charge > 0.02 && model.kind === 'kai' && action !== 'fan_charge') {
+    // 阿凱普攻蓄力：弓箭手雙手平舉拉開橡皮筋（左手前伸瞄準、右手水平拉向胸側）
     const c = Math.min(1, charge);
-    armLx = -1.42 - clampedPitch * 0.68;
-    armLz = 0.22 + c * 0.26;
-    armRx = -1.48 - clampedPitch * 0.55 + c * 0.72;
-    armRz = -0.32 - c * 0.34;
-    torsoY = -0.26 * c;
+    armLx = -1.56 - clampedPitch * 0.68;
+    armLz = -0.14;
+    armRx = -1.52 - clampedPitch * 0.55;
+    armRz = -0.22 - c * 0.36;
+    torsoY = -0.42 * c;
     armK = kFast;
   } else if (action && actP >= 0) {
     armK = kFast;
@@ -694,26 +693,26 @@ export function poseCharacter(model, state) {
         // 阿凱普攻彈射：左手穩住、右手從拉弓位俐落往前彈放
         const snap = ease(Math.min(1, actP / 0.38));
         const settle = actP > 0.38 ? ease((actP - 0.38) / 0.62) : 0;
-        armLx = THREE.MathUtils.lerp(-1.42 - clampedPitch * 0.65, armBaseL.x, settle);
-        armLz = THREE.MathUtils.lerp(0.35, armBaseL.z, settle);
-        armRx = THREE.MathUtils.lerp(-0.85, -1.62 - clampedPitch * 0.65, snap) + settle * 0.55;
-        armRz = THREE.MathUtils.lerp(-0.52, -0.08, snap);
-        torsoY = (1 - snap) * -0.22;
+        armLx = THREE.MathUtils.lerp(-1.54 - clampedPitch * 0.65, armBaseL.x, settle);
+        armLz = THREE.MathUtils.lerp(-0.1, armBaseL.z, settle);
+        armRx = THREE.MathUtils.lerp(-1.15, -1.68 - clampedPitch * 0.65, snap) + settle * 0.55;
+        armRz = THREE.MathUtils.lerp(-0.48, -0.06, snap);
+        torsoY = (1 - snap) * -0.28;
       } else if (model.kind === 'chalky') {
-        // 小粉丟粉筆：快速右臂側甩投出
-        if (actP < 0.35) {
-          const p = ease(actP / 0.35);
-          armRx = THREE.MathUtils.lerp(armBaseR.x, 0.95, p);
-          armRz = THREE.MathUtils.lerp(armBaseR.z, -0.45, p);
+        // 小粉丟粉筆：快速右臂後拉並明確向前甩出延伸
+        if (actP < 0.3) {
+          const p = ease(actP / 0.3);
+          armRx = THREE.MathUtils.lerp(armBaseR.x, 0.85, p);
+          armRz = THREE.MathUtils.lerp(armBaseR.z, -0.35, p);
           torsoY = -0.32 * p;
         } else {
-          const p = ease((actP - 0.35) / 0.65);
-          armRx = THREE.MathUtils.lerp(0.95, -1.85 - clampedPitch * 0.55, p);
-          armRz = THREE.MathUtils.lerp(-0.45, 0.08, p);
+          const p = ease(Math.min(1, (actP - 0.3) / 0.4));
+          armRx = THREE.MathUtils.lerp(0.85, -1.78 - clampedPitch * 0.55, p);
+          armRz = THREE.MathUtils.lerp(-0.35, 0.08, p);
           torsoY = THREE.MathUtils.lerp(-0.32, 0.24, p);
         }
-        armLx = -0.45;
-        armLz = 0.42;
+        armLx = -0.55;
+        armLz = 0.38;
       } else if (model.kind === 'bang') {
         // 小翔手指槍「砰！」：右臂上揚後座 + 帥氣側身
         const kick = Math.sin(actP * Math.PI);
@@ -723,13 +722,21 @@ export function poseCharacter(model, state) {
         armLz = 0.38 + kick * 0.14;
         torsoY = -0.18 * kick;
       }
+    } else if (action === 'fan_charge') {
+      // 阿凱技能1蓄力：雙掌高舉朝前張開蓄勢，隨蓄力值張開雙臂微往後蓄力
+      const c = Math.min(1, charge);
+      armLx = -1.72 - clampedPitch * 0.62;
+      armRx = -1.72 - clampedPitch * 0.62;
+      armLz = 0.22 + c * 0.34;
+      armRz = -0.22 - c * 0.34;
+      torsoX -= 0.16 * c;
     } else if (action === 'fan') {
       // 阿凱技能1：五指齊射（雙掌向前大張一口氣放出）
       const thrust = Math.sin(actP * Math.PI);
-      armLx = -1.58 - clampedPitch * 0.62;
-      armRx = -1.58 - clampedPitch * 0.62;
-      armLz = 0.2 + thrust * 0.68;
-      armRz = -0.2 - thrust * 0.68;
+      armLx = -1.62 - clampedPitch * 0.62;
+      armRx = -1.62 - clampedPitch * 0.62;
+      armLz = 0.2 + thrust * 0.58;
+      armRz = -0.2 - thrust * 0.58;
       torsoX += 0.22 * thrust;
     } else if (action === 'megaball') {
       // 阿凱絕招：橡皮筋大球（雙手高舉過頭猛力砸投）
@@ -769,13 +776,13 @@ export function poseCharacter(model, state) {
         torsoY = THREE.MathUtils.lerp(-0.28, 0.3, p);
       }
     } else if (action === 'barrier') {
-      // 小粉技能2：粉筆結界（雙手在身前水平拉開畫出結界線）
+      // 小粉技能2：粉筆結界（雙手前伸於身前水平拉開畫線，不張成 T-pose）
       const sweep = ease(Math.min(1, actP / 0.78));
-      armLx = -1.52 - clampedPitch * 0.35;
-      armRx = -1.52 - clampedPitch * 0.35;
-      armLz = THREE.MathUtils.lerp(0.05, 0.92, sweep);
-      armRz = THREE.MathUtils.lerp(-0.05, -0.92, sweep);
-      torsoX += 0.16 * Math.sin(actP * Math.PI);
+      armLx = -1.62 - clampedPitch * 0.35;
+      armRx = -1.62 - clampedPitch * 0.35;
+      armLz = THREE.MathUtils.lerp(0.06, 0.52, sweep);
+      armRz = THREE.MathUtils.lerp(-0.06, -0.52, sweep);
+      torsoX += 0.14 * Math.sin(actP * Math.PI);
     } else if (action === 'smoke_ult') {
       // 小粉絕招：板擦大風暴（高舉雙手連續猛拍板擦）
       const clap = Math.abs(Math.sin(actP * Math.PI * 3));
@@ -795,22 +802,22 @@ export function poseCharacter(model, state) {
       torsoY = beat * 0.14;
       torsoX += 0.1;
     } else if (action === 'paper_plane') {
-      // 小翔絕招：紙飛機轟炸（後拉蓄勢再高拋放飛）
-      if (actP < 0.38) {
-        const p = ease(actP / 0.38);
-        armRx = THREE.MathUtils.lerp(armBaseR.x, 0.85, p);
-        armRz = -0.42;
+      // 小翔絕招：紙飛機轟炸（俐落後拉蓄勢再高舉前拋放飛）
+      if (actP < 0.28) {
+        const p = ease(actP / 0.28);
+        armRx = THREE.MathUtils.lerp(armBaseR.x, 0.75, p);
+        armRz = -0.35;
         armLx = -1.25 * p;
-        armLz = 0.32;
+        armLz = 0.28;
         torsoY = -0.35 * p;
         torsoX -= 0.18 * p;
       } else {
-        const p = ease((actP - 0.38) / 0.62);
-        armRx = THREE.MathUtils.lerp(0.85, -2.2 - clampedPitch * 0.5, p);
-        armRz = -0.1;
-        armLx = THREE.MathUtils.lerp(-1.25, 0.4, p);
-        armLz = 0.45;
-        torsoY = THREE.MathUtils.lerp(-0.35, 0.25, p);
+        const p = ease(Math.min(1, (actP - 0.28) / 0.36));
+        armRx = THREE.MathUtils.lerp(0.75, -2.18 - clampedPitch * 0.5, p);
+        armRz = -0.08;
+        armLx = THREE.MathUtils.lerp(-1.25, 0.35, p);
+        armLz = 0.42;
+        torsoY = THREE.MathUtils.lerp(-0.35, 0.26, p);
         torsoX += THREE.MathUtils.lerp(-0.18, 0.14, p);
       }
     }

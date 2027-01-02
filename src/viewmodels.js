@@ -29,6 +29,7 @@ export class ViewmodelRig {
     this.activeChar = 'kai';
     this.recoil = 0;
     this.chargeRatio = 0;
+    this.fanChargeRatio = 0;
     this.clapTimer = 0;
     this.fiveFingerTimer = 0;
     this.rapidTimer = 0;
@@ -67,29 +68,31 @@ export class ViewmodelRig {
     sleeve.position.set(0.03, -0.08, 0.25);
     rightHand.add(sleeve);
 
-    // Palm
+    // Default fist group (hidden when open 5-finger palm is shown!)
+    const fistGroup = new THREE.Group();
     const palm = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.11, 0.13), SKIN_MAT);
-    rightHand.add(palm);
+    fistGroup.add(palm);
 
     // Pointing index finger (barrel of rubber band gun)
     const indexFinger = createFinger(0.022, 0.16);
     indexFinger.rotation.x = Math.PI / 2;
     indexFinger.position.set(-0.02, 0.03, -0.14);
-    rightHand.add(indexFinger);
+    fistGroup.add(indexFinger);
 
     // Thumb hammer upright
     const thumb = createFinger(0.024, 0.09);
     thumb.rotation.x = 0.2;
     thumb.position.set(-0.045, 0.09, -0.02);
-    rightHand.add(thumb);
+    fistGroup.add(thumb);
 
     // Curled fingers
     for (let i = 0; i < 3; i++) {
       const f = createFinger(0.02, 0.06);
       f.rotation.z = Math.PI / 2;
       f.position.set(0.01, -0.02 - i * 0.025, -0.03);
-      rightHand.add(f);
+      fistGroup.add(f);
     }
+    rightHand.add(fistGroup);
 
     // Dynamic stretched rubber band mesh!
     const bandMat = new THREE.MeshToonMaterial({ color: 0xf48c06 });
@@ -99,9 +102,9 @@ export class ViewmodelRig {
     band.scale.set(1.6, 0.55, 1.0);
     rightHand.add(band);
 
-    // Open-palm 5-finger simultaneous rubber-band burst mesh for Skill 1
+    // Open-palm 5-finger simultaneous rubber-band burst mesh mounted directly on the right wrist
     const palmFiveGroup = new THREE.Group();
-    palmFiveGroup.position.set(-0.08, 0.06, -0.18);
+    palmFiveGroup.position.set(0, 0.02, -0.02);
     const openPalm = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.13, 0.04), SKIN_MAT);
     palmFiveGroup.add(openPalm);
     const fiveColors = [0xff595e, 0xffca3a, 0x8ac926, 0x1982c4, 0xff924c];
@@ -208,7 +211,7 @@ export class ViewmodelRig {
     cradleGroup.visible = false;
     group.add(cradleGroup);
 
-    return { group, rightHand, leftHand, cradleGroup, band, bandMat, pullBand, pullBandMat, palmFiveGroup };
+    return { group, rightHand, fistGroup, leftHand, cradleGroup, band, bandMat, pullBand, pullBandMat, palmFiveGroup };
   }
 
   _buildChalkyModel() {
@@ -457,6 +460,10 @@ export class ViewmodelRig {
     this.chargeRatio = THREE.MathUtils.clamp(ratio, 0, 1.15);
   }
 
+  setKaiFanCharge(ratio) {
+    this.fanChargeRatio = THREE.MathUtils.clamp(ratio, 0, 1);
+  }
+
   triggerFireRecoil(strength = 0.18) {
     this.recoil = Math.min(0.45, this.recoil + strength);
   }
@@ -543,6 +550,7 @@ export class ViewmodelRig {
 
       const lerpK = 1 - Math.exp(-dt * 14);
       if (this.kaiCradleActive) {
+        m.fistGroup.visible = true;
         m.leftHand.visible = true;
         m.cradleGroup.visible = true;
         m.pullBand.visible = false;
@@ -560,7 +568,22 @@ export class ViewmodelRig {
         m.cradleGroup.scale.set(1 + snapWave * 0.08, hum, 1);
         m.cradleGroup.position.z = -0.64 - snapWave * 0.07;
         m.cradleGroup.rotation.z = Math.sin(elapsed * 7) * 0.02;
+      } else if (this.fanChargeRatio > 0.01) {
+        // Clean single open-palm 5-finger hold-to-charge (hides default fist so there's no extra floating hand!)
+        const fc = Math.min(1, this.fanChargeRatio);
+        const fJitter = fc > 0.72 ? (Math.random() - 0.5) * 0.014 : 0;
+        m.fistGroup.visible = false;
+        m.leftHand.visible = false;
+        m.cradleGroup.visible = false;
+        m.pullBand.visible = false;
+        m.band.visible = false;
+        m.palmFiveGroup.visible = true;
+        m.rightHand.position.x = THREE.MathUtils.lerp(m.rightHand.position.x, 0.14 + fc * 0.05 + fJitter, lerpK);
+        m.rightHand.position.y = THREE.MathUtils.lerp(m.rightHand.position.y, -0.22 + fc * 0.04 + fJitter * 0.5, lerpK);
+        m.rightHand.position.z = THREE.MathUtils.lerp(m.rightHand.position.z, -0.58 + fc * 0.12, lerpK);
+        m.palmFiveGroup.scale.set(1 + fc * 0.16, 1 + fc * 0.14, 1);
       } else if (this.fiveFingerTimer > 0) {
+        m.fistGroup.visible = false;
         m.leftHand.visible = false;
         m.cradleGroup.visible = false;
         m.pullBand.visible = false;
@@ -573,6 +596,7 @@ export class ViewmodelRig {
         m.palmFiveGroup.scale.setScalar(1 + push * 0.15);
       } else if (this.chargeRatio > 0.01) {
         // Two-hand rubber-band pull charge animation!
+        m.fistGroup.visible = true;
         m.leftHand.visible = true;
         m.cradleGroup.visible = false;
         m.palmFiveGroup.visible = false;
@@ -606,6 +630,7 @@ export class ViewmodelRig {
         m.pullBand.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), seg.normalize());
         m.pullBandMat.color.setHex(c > 0.85 ? 0xff2e00 : (c > 0.45 ? 0xff9f1c : 0xf48c06));
       } else {
+        m.fistGroup.visible = true;
         m.leftHand.visible = false;
         m.cradleGroup.visible = false;
         m.pullBand.visible = false;
