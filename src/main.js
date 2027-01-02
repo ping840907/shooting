@@ -71,6 +71,23 @@ const ultCd = document.getElementById('ult-cd');
 const fireIcon = document.getElementById('fire-icon');
 const fireLabel = document.getElementById('fire-label');
 
+const compactDef = document.getElementById('compact-def');
+const compactDefKey = document.getElementById('compact-def-key');
+const compactDefIcon = document.getElementById('compact-def-icon');
+const compactDefName = document.getElementById('compact-def-name');
+const compactDefBadge = document.getElementById('compact-def-badge');
+const compactAtk = document.getElementById('compact-atk');
+const compactAtkKey = document.getElementById('compact-atk-key');
+const compactAtkIcon = document.getElementById('compact-atk-icon');
+const compactAtkName = document.getElementById('compact-atk-name');
+const compactAtkBadge = document.getElementById('compact-atk-badge');
+const compactUlt = document.getElementById('compact-ult');
+const compactUltKey = document.getElementById('compact-ult-key');
+const compactUltIcon = document.getElementById('compact-ult-icon');
+const compactUltName = document.getElementById('compact-ult-name');
+const compactUltBadge = document.getElementById('compact-ult-badge');
+const compactJumpKey = document.getElementById('compact-jump-key');
+
 const dossierModal = document.getElementById('dossier-modal');
 const dossierBody = document.getElementById('dossier-body');
 
@@ -138,6 +155,7 @@ const state = {
   localMarkedTimer: 0,
   localMoveSpeed: 0,
   mpSendAccum: 0,
+  inputMode: 'touch', // 'touch' | 'keyboard' | 'gamepad'
   jump: { offset: 0, velY: 0, grounded: true },
   cooldowns: {
     kai: { skill1: 0, skill2: 0, ult: 0 },
@@ -431,9 +449,48 @@ const gamepadController = new GamepadController({
     if (backBtn) backBtn.click();
   },
   onConnectionChange: (connected) => {
+    if (connected) {
+      state.inputMode = 'gamepad';
+    } else if (state.inputMode === 'gamepad') {
+      state.inputMode = 'touch';
+    }
+    syncTouchHudVisibility();
     spawnComicPop(connected ? '🎮 遊戲手把已連線！' : '🎮 遊戲手把已斷線', null, connected ? '#5de0c0' : '#e5e7eb', 1.0);
   },
 });
+
+function syncTouchHudVisibility() {
+  const isGamepad = gamepadController.connected;
+  const hideTouchHud = isGamepad || state.inputMode === 'keyboard';
+  hud.classList.toggle('is-touch-hud-hidden', hideTouchHud);
+  updateCompactSkillLabels();
+}
+
+function updateCompactSkillLabels() {
+  if (!compactDefKey) return;
+  const char = state.activeChar;
+  const c = CHARACTERS[char];
+  const isDog = char === 'dog';
+  const isGamepad = gamepadController.connected;
+
+  const defSkill = isDog ? c.skills.skill1 : c.skills.skill2;
+  const atkSkill = isDog ? c.skills.skill2 : c.skills.skill1;
+  const ultSkill = c.skills.ult;
+
+  compactDefKey.textContent = isGamepad ? 'LT' : (isDog ? 'Q' : 'E');
+  compactDefIcon.textContent = defSkill.icon;
+  compactDefName.textContent = defSkill.name;
+
+  compactAtkKey.textContent = isGamepad ? 'RB' : (isDog ? 'E' : 'Q');
+  compactAtkIcon.textContent = atkSkill.icon;
+  compactAtkName.textContent = atkSkill.name;
+
+  compactUltKey.textContent = isGamepad ? 'Y' : 'F';
+  compactUltIcon.textContent = ultSkill.icon;
+  compactUltName.textContent = ultSkill.name;
+
+  compactJumpKey.textContent = isGamepad ? 'A' : 'Space';
+}
 
 // ==================== UNIVERSAL PLAYER MOVEMENT & COLLISION ====================
 function getMoveInputLocal() {
@@ -679,6 +736,7 @@ function selectCharacter(charId) {
   ultName.textContent = c.skills.ult.name;
 
   updateAimTip();
+  updateCompactSkillLabels();
 
   if (state.mode === 'playing') {
     if (isDog) sound.playDogBark(true);
@@ -738,7 +796,30 @@ function updateCooldownUI() {
   });
 
   // Sustained Cat's Cradle active highlight
-  btnSkill2.classList.toggle('is-active-toggle', char === 'kai' && weapons.isKaiCradleActive());
+  const cradleOn = char === 'kai' && weapons.isKaiCradleActive();
+  btnSkill2.classList.toggle('is-active-toggle', cradleOn);
+
+  // Sync unobtrusive compact keybind bar (for Gamepad / Keyboard mode)
+  if (compactDef) {
+    const isDog = char === 'dog';
+    const defCd = isDog
+      ? (state.dog.pounceCharges <= 0 ? state.dog.pounceRechargeTimer : 0)
+      : cds.skill2;
+    const atkCd = isDog ? cds.skill2 : cds.skill1;
+    const ultCdVal = cds.ult;
+
+    compactDef.classList.toggle('on-cooldown', defCd > 0.05);
+    compactDef.classList.toggle('is-active-toggle', cradleOn);
+    compactDefBadge.textContent = isDog
+      ? (defCd > 0.05 ? `${defCd.toFixed(1)}s` : `×${state.dog.pounceCharges}`)
+      : (cradleOn ? '展開中' : (defCd > 0.05 ? `${defCd.toFixed(1)}s` : ''));
+
+    compactAtk.classList.toggle('on-cooldown', atkCd > 0.05);
+    compactAtkBadge.textContent = atkCd > 0.05 ? `${atkCd.toFixed(1)}s` : '';
+
+    compactUlt.classList.toggle('on-cooldown', ultCdVal > 0.05);
+    compactUltBadge.textContent = ultCdVal > 0.05 ? `${ultCdVal.toFixed(1)}s` : '';
+  }
 
   // Visual lock feedback for mutually exclusive primary & skills / silence / dog storm
   const silencedOrStorm = state.silenceTimer > 0 || weapons.isDogStormActive();
@@ -1291,6 +1372,13 @@ canvas.addEventListener('contextmenu', (e) => {
   if (state.mode === 'playing') e.preventDefault();
 });
 
+window.addEventListener('pointerdown', (e) => {
+  if (e.pointerType === 'touch' && !gamepadController.connected && state.inputMode !== 'touch') {
+    state.inputMode = 'touch';
+    syncTouchHudVisibility();
+  }
+}, { passive: true });
+
 // Physical KeyboardEvent.code multi-key handler (works simultaneously across chords, Shift, & Chinese IME!)
 window.addEventListener('keydown', (e) => {
   const tag = e.target?.tagName;
@@ -1300,6 +1388,11 @@ window.addEventListener('keydown', (e) => {
     return;
   }
   if (state.mode !== 'playing') return;
+
+  if (!gamepadController.connected && state.inputMode !== 'keyboard' && e.code !== 'Escape') {
+    state.inputMode = 'keyboard';
+    syncTouchHudVisibility();
+  }
 
   const code = e.code;
   const wasDown = state.pressedCodes.has(code);
