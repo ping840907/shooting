@@ -839,6 +839,10 @@ function resolvePlayerPosition(pos, allowOverLowDesks = false, barriers = [], ac
       pos.z += bar.right.z * pushX + bar.forward.z * pushZ;
     }
   }
+
+  // Final clamp so collider/barrier pushes can never eject the player outside the rectangular map boundary.
+  pos.x = THREE.MathUtils.clamp(pos.x, bounds.minX + pad, bounds.maxX - pad);
+  pos.z = THREE.MathUtils.clamp(pos.z, bounds.minZ + 0.9, bounds.maxZ - pad);
 }
 
 function triggerJump() {
