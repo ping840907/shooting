@@ -295,11 +295,17 @@ targetManager.setNpcEnabled(savedNpcs);
 function updateMultiplayerStatusUI(info) {
   if (!info) return;
   const total = info.totalOnline || 1;
-  if (hudOnline) hudOnline.textContent = String(total);
-  if (hudRoomLabel) hudRoomLabel.textContent = info.room === 'PUBLIC' ? '教室在線' : `房 ${info.room}`;
+  const direct = info.p2pCount > 0;
+  if (hudOnline) hudOnline.textContent = direct ? `⚡${total}` : String(total);
+  if (hudRoomLabel) {
+    hudRoomLabel.textContent = direct
+      ? 'LAN直連'
+      : (info.room === 'PUBLIC' ? '教室在線' : `房 ${info.room}`);
+  }
   if (!mpStatusBadge) return;
   if (info.status === 'connected') {
-    mpStatusBadge.textContent = `🟢 教室 ${info.room}・${total} 人在線`;
+    const modeTag = direct ? '⚡ LAN直連・' : '🟢 ';
+    mpStatusBadge.textContent = `${modeTag}教室 ${info.room}・${total} 人在線`;
   } else if (info.status === 'connecting') {
     mpStatusBadge.textContent = `🟡 連線教室 ${info.room} 中…`;
   } else if (info.status === 'error') {
@@ -1774,9 +1780,10 @@ function animate() {
       fireInstantPrimary();
     }
 
-    // Sync local player transform, status, & persistent skill objects (25 Hz unified frame)
+    // Sync local player transform, status, & persistent skill objects (33 Hz over LAN P2P, 16 Hz MQTT fallback)
     state.mpSendAccum += dt;
-    if (state.mpSendAccum >= 0.04) {
+    const syncInterval = multiplayer.hasDirectP2P() ? 0.03 : 0.06;
+    if (state.mpSendAccum >= syncInterval) {
       state.mpSendAccum = 0;
       const r2 = (n) => Math.round(n * 100) / 100;
       const synced = weapons.getLocalSyncedObjects();
