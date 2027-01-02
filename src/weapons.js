@@ -1048,8 +1048,9 @@ export class WeaponSystem {
     this._spawnImpactParticles(lickCenter, 0xf28496, 8, 2.0, 0.34);
     this._spawnImpactParticles(lickCenter, 0xffe066, 5, 1.8, 0.32);
 
-    // Tight, true close-up melee lick range!
+    // Tight, true close-up melee lick range (blocked by Chalky's Chalk Barrier!)
     let hitAny = false;
+    let blockedByBarrier = false;
     const damage = dashEmpowered ? 54 : 36;
     const lickLines = ['舔！好癢啦！', '不要舔臉！', '口水攻擊！', '哈哈好癢！'];
 
@@ -1061,6 +1062,10 @@ export class WeaponSystem {
       const dot = toTarget.normalize().dot(dir);
 
       if ((dist < 2.15 && dot > 0.56) || dist < 1.25) {
+        if (this.chalkBarriers.length > 0 && this.checkBarrierHitSegment(origin, tPos, '口水舔', 'player-dog')) {
+          blockedByBarrier = true;
+          continue;
+        }
         const line = lickLines[Math.floor(Math.random() * lickLines.length)];
         this._registerTargetHit(t, damage, tPos, dashEmpowered ? '衝刺狂舔！！' : line, '#ff9aa2');
         this._spawnImpactParticles(tPos, 0xf28496, 10, 3.0, 0.45);
@@ -1068,7 +1073,7 @@ export class WeaponSystem {
       }
     }
 
-    if (!hitAny) {
+    if (!hitAny && !blockedByBarrier) {
       this.cb.onComicPop('舔！', lickCenter.clone().addScaledVector(dir, 0.45), '#ff9aa2', 0.85);
     }
 
@@ -1344,7 +1349,7 @@ export class WeaponSystem {
   }
 
   fireEnemyDogPrimary(origin, forwardDir, playerPos) {
-    // Same close-range melee lick + pink heart & gold sparkle particles as player School Dog!
+    // Same close-range melee lick + pink heart & gold sparkle particles as player School Dog (blocked by Chalk Barrier!)
     sound.playDogLick();
     const lickCenter = origin.clone().addScaledVector(forwardDir, 0.65);
     this._spawnImpactParticles(lickCenter, 0xf28496, 8, 2.0, 0.34);
@@ -1352,6 +1357,9 @@ export class WeaponSystem {
 
     const horizDist = Math.hypot(playerPos.x - origin.x, playerPos.z - origin.z);
     if (horizDist < 2.25) {
+      if (this.chalkBarriers.length > 0 && this.checkBarrierHitSegment(origin, playerPos, '小黃口水舔', 'enemy-dog')) {
+        return;
+      }
       this._notifyEnemyHitPlayer('bonk', lickCenter, '小黃口水舔');
     } else {
       this.cb.onComicPop('舔！', lickCenter.clone().add(new THREE.Vector3(0, 0.45, 0)), '#ff9aa2', 0.88);
