@@ -184,6 +184,7 @@ export class WeaponSystem {
     this.chalkBarriers = [];
     this.tempEffects = [];
     this.chalkIndex = 0;
+    this._nextObjId = 1;
 
     // Active buffs & skill busy timers
     this.rapidFireTimer = 0;
@@ -390,6 +391,7 @@ export class WeaponSystem {
     life = 4.2,
     comic = null,
     color = null,
+    emitFx = true,
   }) {
     const c = THREE.MathUtils.clamp(charge, 0, 1);
     const bandColor = colorHex ?? (c >= 0.9 ? 0xff3b00 : (c >= 0.45 ? 0xff9f1c : 0xf48c06));
@@ -428,7 +430,7 @@ export class WeaponSystem {
       shotLabel: '橡皮筋',
     });
 
-    if (team === 'player' && this.cb.onLocalFx) {
+    if (team === 'player' && emitFx && this.cb.onLocalFx) {
       this.cb.onLocalFx({
         kind: 'rubber',
         start: start.toArray(),
@@ -485,20 +487,24 @@ export class WeaponSystem {
       [0.038, -0.018],
       [0.075, 0.018],
     ];
+    const burstBands = [];
     spreads.forEach(([sx, sy], idx) => {
       const dir = baseDir
         .clone()
         .addScaledVector(rightAxis, sx + (Math.random() - 0.5) * 0.012)
         .addScaledVector(upAxis, sy + (Math.random() - 0.5) * 0.012)
         .normalize();
+      const bandStart = start.clone().addScaledVector(rightAxis, sx * 0.9);
+      const bandVel = dir.multiplyScalar(25);
+      const colorHex = RAINBOW_COLORS[idx % RAINBOW_COLORS.length];
 
       this._spawnRubberBand({
-        start: start.clone().addScaledVector(rightAxis, sx * 0.9),
-        vel: dir.multiplyScalar(25),
+        start: bandStart,
+        vel: bandVel,
         charge: 0.4,
         team: 'player',
         ownerId: 'player-kai',
-        colorHex: RAINBOW_COLORS[idx % RAINBOW_COLORS.length],
+        colorHex,
         radius: 0.058,
         tube: 0.015,
         scale: [1, 1, 1],
@@ -513,8 +519,19 @@ export class WeaponSystem {
         life: 2.6,
         comic: '啪！',
         color: '#ffb703',
+        emitFx: false,
+      });
+
+      burstBands.push({
+        start: bandStart.toArray(),
+        vel: bandVel.toArray(),
+        colorHex,
       });
     });
+
+    if (this.cb.onLocalFx) {
+      this.cb.onLocalFx({ kind: 'rubber_burst', bands: burstBands });
+    }
 
     const popPos = this.camera.position.clone().addScaledVector(baseDir, 2.8);
     this.cb.onComicPop('五指齊射！啪啪啪啪啪！', popPos, '#ff924c', 1.15);
@@ -645,8 +662,12 @@ export class WeaponSystem {
     const vel = dir.multiplyScalar(14.5);
     vel.y += 3.2;
 
+    const fxId = this._nextObjId++;
     this.projectiles.push({
       kind: 'megaball',
+      fxId,
+      team: 'player',
+      ownerId: 'player-kai',
       mesh: ballGroup,
       pos: start.clone(),
       vel,
@@ -662,7 +683,7 @@ export class WeaponSystem {
     });
 
     if (this.cb.onLocalFx) {
-      this.cb.onLocalFx({ kind: 'megaball', start: start.toArray(), vel: vel.toArray() });
+      this.cb.onLocalFx({ kind: 'megaball', id: fxId, start: start.toArray(), vel: vel.toArray() });
     }
     const popPos = this.camera.position.clone().addScaledVector(this._getAimDir(), 3.2);
     this.cb.onComicPop('橡皮筋大球！', popPos, '#ffca3a', 1.3);
@@ -744,8 +765,18 @@ export class WeaponSystem {
     duration = 7.0,
     colorful = false,
     marksTargets = false,
-    ownerId = 'player-chalky'
+    ownerId = 'player-chalky',
+    syncId = null
   ) {
+    const resolvedId = syncId != null ? syncId : (ownerId === 'player-chalky' ? this._nextObjId++ : null);
+    if (resolvedId != null) {
+      const existing = this.smokeClouds.find((c) => c.ownerId === ownerId && c.syncId === resolvedId);
+      if (existing) {
+        existing.life = Math.max(existing.life, duration);
+        return existing;
+      }
+    }
+
     const group = new THREE.Group();
     group.position.copy(center);
     group.position.y = Math.max(0.85, Math.min(2.4, center.y));
@@ -777,7 +808,8 @@ export class WeaponSystem {
     }
 
     this.scene.add(group);
-    this.smokeClouds.push({
+    const cloudObj = {
+      syncId: resolvedId,
       group,
       puffs,
       center: group.position.clone(),
@@ -787,7 +819,8 @@ export class WeaponSystem {
       colorful,
       marksTargets,
       ownerId,
-    });
+    };
+    this.smokeClouds.push(cloudObj);
 
     this.cb.onComicPop(
       colorful ? '大掃除濃霧！沙沙沙—！' : '咳咳！板擦濃霧！',
@@ -795,13 +828,24 @@ export class WeaponSystem {
       '#e5f6f2',
       colorful ? 1.24 : 1.12
     );
+    return cloudObj;
   }
 
   _detonateEraser(pos, directTarget = null, ownerId = 'player-chalky') {
     const radius = 2.45;
     const isPlayer = ownerId === 'player-chalky';
-    this._spawnChalkSmokeCloud(pos, radius, 7.0, false, isPlayer, ownerId);
+    const cloud = this._spawnChalkSmokeCloud(pos, radius, 7.0, false, isPlayer, ownerId);
     if (isPlayer) {
+      if (this.cb.onLocalFx && cloud) {
+        this.cb.onLocalFx({
+          kind: 'smoke',
+          id: cloud.syncId,
+          pos: cloud.center.toArray(),
+          radius,
+          life: 7.0,
+          colorful: false,
+        });
+      }
       if (directTarget) {
         const tPos = this.targets.getWorldCenter(directTarget);
         this._registerTargetHit(directTarget, 25, tPos, '拍拍！標記！', '#ffffff', 7.5);
@@ -863,21 +907,33 @@ export class WeaponSystem {
     this.cb.onComicPop('拍拍！吃我板擦！', popPos, '#ffffff', 1.1);
   }
 
-  _createChalkBarrier(originPos, yaw, ownerId = 'player-chalky', distAhead = 2.4) {
+  _createChalkBarrier(originPos, yaw, ownerId = 'player-chalky', distAhead = 2.4, syncId = null, duration = 5.0, exactCenter = null) {
     // Fixed Chalk Barrier right in front of caster (~3 people wide: 3.0m x 2.2m)
     // Nullifies opponent projectiles & blocks opponent passage; caster body & projectiles pass through!
+    const resolvedId = syncId != null ? syncId : (ownerId === 'player-chalky' ? this._nextObjId++ : null);
+    if (resolvedId != null) {
+      const existing = this.chalkBarriers.find((b) => b.owner === ownerId && b.syncId === resolvedId);
+      if (existing) {
+        existing.life = Math.max(existing.life, duration);
+        return existing.center.clone().setY(1.5);
+      }
+    }
+
     const forward = new THREE.Vector3(-Math.sin(yaw), 0, -Math.cos(yaw)).normalize();
     const right = new THREE.Vector3(Math.cos(yaw), 0, -Math.sin(yaw)).normalize();
 
     const { bounds } = this.classroom;
-    const bx = THREE.MathUtils.clamp(originPos.x + forward.x * distAhead, bounds.minX + 1.1, bounds.maxX - 1.1);
-    const bz = THREE.MathUtils.clamp(originPos.z + forward.z * distAhead, bounds.minZ + 1.1, bounds.maxZ - 1.1);
+    const bx = exactCenter
+      ? THREE.MathUtils.clamp(exactCenter.x, bounds.minX + 1.1, bounds.maxX - 1.1)
+      : THREE.MathUtils.clamp(originPos.x + forward.x * distAhead, bounds.minX + 1.1, bounds.maxX - 1.1);
+    const bz = exactCenter
+      ? THREE.MathUtils.clamp(exactCenter.z, bounds.minZ + 1.1, bounds.maxZ - 1.1)
+      : THREE.MathUtils.clamp(originPos.z + forward.z * distAhead, bounds.minZ + 1.1, bounds.maxZ - 1.1);
 
     const width = 3.0; // ~3 people wide
     const height = 2.2;
     const halfWidth = width * 0.5;
     const halfThick = 0.14;
-    const duration = 5.0;
 
     const barrierGroup = new THREE.Group();
     barrierGroup.position.set(bx, 0, bz);
@@ -921,11 +977,13 @@ export class WeaponSystem {
 
     this.scene.add(barrierGroup);
 
-    this.chalkBarriers.push({
+    const barObj = {
+      syncId: resolvedId,
       owner: ownerId,
       group: barrierGroup,
       wallMesh,
       center: new THREE.Vector3(bx, 0, bz),
+      yaw,
       forward,
       right,
       halfWidth,
@@ -937,7 +995,8 @@ export class WeaponSystem {
       ),
       life: duration,
       maxLife: duration,
-    });
+    };
+    this.chalkBarriers.push(barObj);
 
     return new THREE.Vector3(bx, 1.5, bz);
   }
@@ -946,8 +1005,16 @@ export class WeaponSystem {
     sound.playChalkLine();
     this.viewmodels.triggerFireRecoil(0.16);
     const labelPos = this._createChalkBarrier(this.camera.position, this.aim.yaw, 'player-chalky', 2.4);
-    if (this.cb.onLocalFx) {
-      this.cb.onLocalFx({ kind: 'barrier', pos: this.camera.position.toArray(), yaw: this.aim.yaw });
+    const created = this.chalkBarriers[this.chalkBarriers.length - 1];
+    if (this.cb.onLocalFx && created) {
+      this.cb.onLocalFx({
+        kind: 'barrier',
+        id: created.syncId,
+        bx: created.center.x,
+        bz: created.center.z,
+        yaw: created.yaw,
+        life: created.life,
+      });
     }
 
     // Prompt a nearby classmate target to shoot so solo players immediately see the barrier nullify it!
@@ -981,10 +1048,15 @@ export class WeaponSystem {
     origin.y = Math.max(1.2, origin.y);
     const ultRadius = 5.4; // >2.2x radius (~4.8x area) vs 2.45m eraser smoke
 
-    this._spawnChalkSmokeCloud(origin, ultRadius, 8.5, true, true);
+    const cloud = this._spawnChalkSmokeCloud(origin, ultRadius, 8.5, true, true);
     this._spawnRingWave(new THREE.Vector3(origin.x, 0.14, origin.z), 0x5de0c0, 5.2, 0.55);
-    if (this.cb.onLocalFx) {
-      this.cb.onLocalFx({ kind: 'chalky_ult', pos: origin.toArray() });
+    if (this.cb.onLocalFx && cloud) {
+      this.cb.onLocalFx({
+        kind: 'chalky_ult',
+        id: cloud.syncId,
+        pos: cloud.center.toArray(),
+        life: 8.5,
+      });
     }
 
     const markedCount = this._markTargetsInSmoke(origin, ultRadius, 8.5, 25, '大霧標記！');
@@ -1949,7 +2021,11 @@ export class WeaponSystem {
         p.fuseTimer -= dt;
         p.mesh.scale.setScalar(1 + Math.sin(elapsed * 40) * 0.22);
         if (p.fuseTimer <= 0) {
-          this._explodeMegaBallSplash(p.pos.clone(), p.team !== 'remote-fx');
+          const isLocal = p.team !== 'remote-fx';
+          this._explodeMegaBallSplash(p.pos.clone(), isLocal);
+          if (isLocal && this.cb.onLocalFx) {
+            this.cb.onLocalFx({ kind: 'megaball_explode', id: p.fxId, pos: p.pos.toArray() });
+          }
           consumed = true;
         }
       }
@@ -2015,11 +2091,7 @@ export class WeaponSystem {
             if (!this.targets.isTargetActive(t) || t.id === shooterOwner) continue;
             const tPos = this.targets.getWorldCenter(t);
             if (p.pos.distanceTo(tPos) < t.hitRadius + 0.12) {
-              if (p.kind === 'eraser') {
-                this._detonateEraser(p.pos, null, shooterOwner);
-              } else {
-                this._spawnImpactParticles(p.pos, p.colorHex ?? 0xffb703, 7, 2.6, 0.36);
-              }
+              this._spawnImpactParticles(p.pos, p.kind === 'eraser' ? 0xffffff : (p.colorHex ?? 0xffb703), 7, 2.6, 0.36);
               consumed = true;
               break;
             }
@@ -2141,7 +2213,11 @@ export class WeaponSystem {
           p.mesh.position.copy(p.pos);
 
           if (p.kind === 'eraser') {
-            this._detonateEraser(p.pos, null, shooterOwner);
+            if (p.team !== 'remote-fx') {
+              this._detonateEraser(p.pos, null, shooterOwner);
+            } else {
+              this._spawnImpactParticles(hitPoint, 0xffffff, 8, 2.4, 0.4);
+            }
             consumed = true;
           } else if (p.kind === 'megaball') {
             sound.playRubberBounce();
@@ -2175,7 +2251,7 @@ export class WeaponSystem {
       }
 
       if (consumed || p.life <= 0) {
-        if (p.kind === 'eraser' && !consumed) {
+        if (p.kind === 'eraser' && !consumed && p.team !== 'remote-fx') {
           this._detonateEraser(p.pos, null, shooterOwner);
         }
         this.scene.remove(p.mesh);
@@ -2270,6 +2346,68 @@ export class WeaponSystem {
     }
   }
 
+  getLocalSyncedObjects() {
+    const r2 = (n) => Math.round(n * 100) / 100;
+    const barriers = [];
+    for (const b of this.chalkBarriers) {
+      if (b.owner === 'player-chalky' && b.syncId != null && b.life > 0.15) {
+        barriers.push({
+          id: b.syncId,
+          bx: r2(b.center.x),
+          bz: r2(b.center.z),
+          yaw: r2(b.yaw ?? 0),
+          life: r2(b.life),
+        });
+      }
+    }
+    const smokes = [];
+    for (const c of this.smokeClouds) {
+      if (c.ownerId === 'player-chalky' && c.syncId != null && c.life > 0.25) {
+        smokes.push({
+          id: c.syncId,
+          x: r2(c.center.x),
+          y: r2(c.center.y),
+          z: r2(c.center.z),
+          r: r2(c.radius),
+          life: r2(c.life),
+          colorful: Boolean(c.colorful),
+        });
+      }
+    }
+    return { barriers, smokes };
+  }
+
+  syncRemoteObjects(ownerId, barriers, smokes) {
+    if (Array.isArray(barriers)) {
+      for (const b of barriers) {
+        if (!b || b.id == null || !(b.life > 0.1)) continue;
+        this._createChalkBarrier(
+          new THREE.Vector3(b.bx, 0, b.bz),
+          b.yaw ?? 0,
+          ownerId,
+          0,
+          b.id,
+          b.life,
+          new THREE.Vector3(b.bx, 0, b.bz)
+        );
+      }
+    }
+    if (Array.isArray(smokes)) {
+      for (const c of smokes) {
+        if (!c || c.id == null || !(c.life > 0.15)) continue;
+        this._spawnChalkSmokeCloud(
+          new THREE.Vector3(c.x, c.y, c.z),
+          c.r ?? 2.45,
+          c.life,
+          Boolean(c.colorful),
+          false,
+          ownerId,
+          c.id
+        );
+      }
+    }
+  }
+
   spawnRemoteFx(msg) {
     if (!msg || !msg.kind) return;
     const ownerId = `remote:${msg.from}`;
@@ -2296,6 +2434,29 @@ export class WeaponSystem {
         quietBounce: true,
         life: msg.life ?? 3.5,
       });
+    } else if (msg.kind === 'rubber_burst' && Array.isArray(msg.bands)) {
+      sound.playRubberSnap(0.65);
+      for (const b of msg.bands) {
+        const start = vec(b.start);
+        const vel = vec(b.vel);
+        if (!start || !vel) continue;
+        this._spawnRubberBand({
+          start,
+          vel,
+          charge: 0.4,
+          team: 'remote-fx',
+          ownerId,
+          colorHex: b.colorHex,
+          radius: 0.058,
+          tube: 0.015,
+          scale: [1, 1, 1],
+          gravity: 4.5,
+          bouncesLeft: 1,
+          restitution: 0.82,
+          quietBounce: true,
+          life: 2.6,
+        });
+      }
     } else if (msg.kind === 'megaball') {
       const start = vec(msg.start);
       const vel = vec(msg.vel);
@@ -2319,6 +2480,7 @@ export class WeaponSystem {
       this.scene.add(ballGroup);
       this.projectiles.push({
         kind: 'megaball',
+        fxId: msg.id ?? null,
         team: 'remote-fx',
         ownerId,
         mesh: ballGroup,
@@ -2334,6 +2496,17 @@ export class WeaponSystem {
         comic: '咚！橡皮筋大球！',
         color: '#ffca3a',
       });
+    } else if (msg.kind === 'megaball_explode') {
+      const pos = vec(msg.pos);
+      if (!pos) return;
+      for (let i = this.projectiles.length - 1; i >= 0; i--) {
+        const p = this.projectiles[i];
+        if (p.kind === 'megaball' && p.team === 'remote-fx' && p.ownerId === ownerId && (msg.id == null || p.fxId === msg.id)) {
+          this.scene.remove(p.mesh);
+          this.projectiles.splice(i, 1);
+        }
+      }
+      this._explodeMegaBallSplash(pos, false);
     } else if (msg.kind === 'chalk') {
       const start = vec(msg.start);
       const vel = vec(msg.vel);
@@ -2346,16 +2519,25 @@ export class WeaponSystem {
       if (!start || !vel) return;
       sound.playEraserClap();
       this._spawnEraserProjectile(start, vel, 'remote-fx', ownerId);
-    } else if (msg.kind === 'barrier') {
+    } else if (msg.kind === 'smoke') {
       const pos = vec(msg.pos);
       if (!pos) return;
+      this._spawnChalkSmokeCloud(pos, msg.radius ?? 2.45, msg.life ?? 7.0, Boolean(msg.colorful), false, ownerId, msg.id ?? null);
+    } else if (msg.kind === 'barrier') {
       sound.playChalkLine();
-      this._createChalkBarrier(pos, msg.yaw ?? 0, ownerId, 2.4);
+      if (typeof msg.bx === 'number' && typeof msg.bz === 'number') {
+        const center = new THREE.Vector3(msg.bx, 0, msg.bz);
+        this._createChalkBarrier(center, msg.yaw ?? 0, ownerId, 0, msg.id ?? null, msg.life ?? 5.0, center);
+      } else {
+        const pos = vec(msg.pos);
+        if (!pos) return;
+        this._createChalkBarrier(pos, msg.yaw ?? 0, ownerId, 2.4, msg.id ?? null, msg.life ?? 5.0);
+      }
     } else if (msg.kind === 'chalky_ult') {
       const pos = vec(msg.pos);
       if (!pos) return;
       sound.playBlizzard();
-      this._spawnChalkSmokeCloud(pos, 5.4, 8.5, true, false, ownerId);
+      this._spawnChalkSmokeCloud(pos, 5.4, msg.life ?? 8.5, true, false, ownerId, msg.id ?? null);
       this._spawnRingWave(new THREE.Vector3(pos.x, 0.14, pos.z), 0x5de0c0, 5.2, 0.55);
     } else if (msg.kind === 'beam') {
       const start = vec(msg.start);

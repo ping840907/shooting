@@ -231,11 +231,22 @@ export class RemotePlayerManager {
       bundle.cardMesh.userData.target = targetObj;
       this.targets.targets.push(targetObj);
 
+      const stormRing = new THREE.Mesh(
+        new THREE.RingGeometry(4.34, 4.58, 48),
+        new THREE.MeshBasicMaterial({ color: 0xffd166, transparent: true, opacity: 0.78, side: THREE.DoubleSide })
+      );
+      stormRing.rotation.x = -Math.PI / 2;
+      stormRing.position.set(msg.x ?? 0, 0.06, msg.z ?? 5);
+      stormRing.visible = false;
+      this.scene.add(stormRing);
+
       rp = {
         peerId,
         name: displayName,
         bundle,
         target: targetObj,
+        stormRing,
+        stormCenter: Array.isArray(msg.stormCenter) ? msg.stormCenter : null,
         goalPos: new THREE.Vector3(msg.x ?? 0, msg.y ?? 0, msg.z ?? 5),
         goalYaw: msg.yaw ?? Math.PI,
         walkSpeed: msg.speed ?? 0,
@@ -260,6 +271,7 @@ export class RemotePlayerManager {
     rp.walkSpeed = msg.speed ?? 0;
     rp.pounce = Boolean(msg.pounce);
     rp.storm = Boolean(msg.storm);
+    rp.stormCenter = Array.isArray(msg.stormCenter) ? msg.stormCenter : null;
     rp.guard = msg.guard || null;
     rp.silenced = Boolean(msg.silenced);
     rp.marked = Boolean(msg.marked);
@@ -308,6 +320,7 @@ export class RemotePlayerManager {
     const rp = this.players.get(peerId);
     if (!rp) return;
     this.scene.remove(rp.target.pivot);
+    if (rp.stormRing) this.scene.remove(rp.stormRing);
     this._disposeVisualBundle(rp.bundle);
     const idx = this.targets.targets.indexOf(rp.target);
     if (idx !== -1) this.targets.targets.splice(idx, 1);
@@ -361,10 +374,17 @@ export class RemotePlayerManager {
       if (t.markTimer > 0) t.markTimer = Math.max(0, t.markTimer - dt);
       b.markOutline.visible = rp.marked || t.markTimer > 0;
 
-      // Dog Storm swirling rings around the zoomed dog
+      // Dog Storm swirling rings + floor arena circle
       b.stormSwirl.visible = Boolean(rp.storm);
       if (rp.storm) {
         b.stormSwirl.rotation.y += dt * 18;
+      }
+      if (rp.stormRing) {
+        rp.stormRing.visible = Boolean(rp.storm && rp.stormCenter);
+        if (rp.stormRing.visible) {
+          rp.stormRing.position.set(rp.stormCenter[0], 0.06, rp.stormCenter[1]);
+          rp.stormRing.material.opacity = 0.52 + Math.sin(elapsed * 8) * 0.22;
+        }
       }
 
       // Hit flash feedback (NO knockdown!)

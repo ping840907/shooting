@@ -359,6 +359,7 @@ const multiplayer = new MultiplayerClient({
   onStatusChange: updateMultiplayerStatusUI,
   onRemoteState: (msg) => {
     remotePlayers.upsertState(msg);
+    if (weapons) weapons.syncRemoteObjects(`remote:${msg.from}`, msg.barriers, msg.smokes);
   },
   onRemoteFx: (msg) => {
     if (weapons) weapons.spawnRemoteFx(msg);
@@ -1773,11 +1774,15 @@ function animate() {
       fireInstantPrimary();
     }
 
-    // Sync local player transform & status to other players (~18 Hz)
+    // Sync local player transform, status, & persistent skill objects (~18 Hz)
     state.mpSendAccum += dt;
     if (state.mpSendAccum >= 0.055) {
       state.mpSendAccum = 0;
       const r2 = (n) => Math.round(n * 100) / 100;
+      const synced = weapons.getLocalSyncedObjects();
+      const extra = {};
+      if (synced.barriers.length > 0) extra.barriers = synced.barriers;
+      if (synced.smokes.length > 0) extra.smokes = synced.smokes;
       if (stormActive) {
         const s = weapons.getDogStormState();
         multiplayer.sendState({
@@ -1789,10 +1794,12 @@ function animate() {
           speed: 10,
           pounce: true,
           storm: true,
+          stormCenter: [r2(s.center.x), r2(s.center.z), r2(s.radius)],
           guard: null,
           silenced: false,
           marked: state.localMarkedTimer > 0,
           hitFlash: state.localHitFlashTimer > 0,
+          ...extra,
         });
       } else {
         const profile = MOVE_PROFILES[state.activeChar] || MOVE_PROFILES.kai;
@@ -1811,6 +1818,7 @@ function animate() {
           silenced: state.silenceTimer > 0,
           marked: state.localMarkedTimer > 0,
           hitFlash: state.localHitFlashTimer > 0,
+          ...extra,
         });
       }
     }
