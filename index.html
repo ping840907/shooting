@@ -386,7 +386,10 @@
             <span>僅顯示同 LAN</span>
           </label>
         </div>
-        <button type="button" id="btn-refresh-rooms" class="room-refresh-btn">🔄 手動刷新探尋</button>
+        <div class="room-toolbar-actions">
+          <button type="button" id="btn-refresh-rooms" class="room-refresh-btn">🔄 手動刷新探尋</button>
+          <button type="button" id="btn-restart-network" class="room-restart-btn" title="關閉所有 P2P 與 MQTT 連線、清空所有殘留玩家並重新建立連線">⚡ 重啟連線</button>
+        </div>
       </div>
 
       <div class="room-list-body" id="room-list-body" aria-live="polite"></div>

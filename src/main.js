@@ -37,6 +37,7 @@ const btnCloseRooms = document.getElementById('btn-close-rooms');
 const roomLanStatus = document.getElementById('room-lan-status');
 const roomLanOnlyToggle = document.getElementById('room-lan-only-toggle');
 const btnRefreshRooms = document.getElementById('btn-refresh-rooms');
+const btnRestartNetwork = document.getElementById('btn-restart-network');
 const roomListBody = document.getElementById('room-list-body');
 const roomCreateInput = document.getElementById('room-create-input');
 const btnCreateRoom = document.getElementById('btn-create-room');
@@ -377,11 +378,13 @@ function handleRemoteHitReceived(msg) {
 const multiplayer = new MultiplayerClient({
   onStatusChange: updateMultiplayerStatusUI,
   onRemoteState: (msg) => {
+    if (!msg?.from || multiplayer.blockedPeers.has(msg.from)) return;
     remotePlayers.upsertState(msg);
     if (weapons) weapons.syncRemoteObjects(`remote:${msg.from}`, msg.barriers, msg.smokes);
   },
   onRemoteFx: (msg) => {
-    if (msg?.from && msg?.kind) remotePlayers.triggerActionFromFx(msg.from, msg.kind);
+    if (!msg?.from || multiplayer.blockedPeers.has(msg.from)) return;
+    if (msg?.kind) remotePlayers.triggerActionFromFx(msg.from, msg.kind);
     if (weapons) weapons.spawnRemoteFx(msg);
   },
   onRemoteLeave: (peerId) => {
@@ -1723,6 +1726,24 @@ if (roomListModal) {
 
 if (btnRefreshRooms) {
   btnRefreshRooms.addEventListener('click', () => triggerManualRoomRefresh());
+}
+
+if (btnRestartNetwork) {
+  btnRestartNetwork.addEventListener('click', () => {
+    btnRestartNetwork.disabled = true;
+    btnRestartNetwork.textContent = '⚡ 重啟中…';
+    remotePlayers.clearAll();
+    multiplayer.restart(multiplayer.room);
+    renderRoomList();
+    if (state.mode === 'playing') {
+      spawnComicPop('⚡ 已重啟連線機制！', null, '#ffd166', 1.0);
+    }
+    setTimeout(() => {
+      btnRestartNetwork.disabled = false;
+      btnRestartNetwork.textContent = '⚡ 重啟連線';
+      triggerManualRoomRefresh();
+    }, 650);
+  });
 }
 
 if (roomLanOnlyToggle) {

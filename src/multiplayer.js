@@ -192,6 +192,28 @@ export class MultiplayerClient {
     this.start(next);
   }
 
+  /**
+   * Full hard restart of the entire multiplayer stack:
+   * sends bye, closes all WebRTC P2P channels & MQTT socket, clears all peers/caches/blocklist,
+   * rotates to a brand-new selfId & next broker, and reconnects cleanly to the current room.
+   */
+  restart(roomCode = this.room) {
+    if (this._destroyed) return;
+    const prevPeers = [...this.peerLastSeen.keys()];
+    this._resetConnection();
+    this.blockedPeers.clear();
+    this.discoveredRooms.clear();
+    this._lastLocalState = null;
+    this.room = sanitizeRoomCode(roomCode);
+    this.selfId = makePlayerId();
+    this.brokerIndex = (this.brokerIndex + 1) % BROKERS.length;
+    for (const id of prevPeers) {
+      this.cb.onRemoteLeave?.(id);
+    }
+    this.cb.onRoomListUpdate?.(this.getDiscoveredRooms());
+    this._connectCurrentBroker(this._generation);
+  }
+
   _clearTimers() {
     if (this._retryTimer) {
       clearTimeout(this._retryTimer);

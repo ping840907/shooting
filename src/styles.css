@@ -2524,4 +2524,32 @@ body {
   background: #c93b3b;
 }
 
+.room-toolbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.room-restart-btn {
+  padding: 6px 12px;
+  font-size: 0.78rem;
+  font-weight: 800;
+  color: #23262b;
+  background: #ffd166;
+  border: 2px solid #23262b;
+  border-radius: 999px;
+  cursor: pointer;
+}
+
+.room-restart-btn:hover {
+  background: #ffbe33;
+}
+
+.room-restart-btn:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+
+
 
