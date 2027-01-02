@@ -954,7 +954,7 @@ export class TargetManager {
         let actionId = null;
         let actionP = -1;
         if (act) {
-          actionId = act.id;
+          actionId = act.id === 'pounce' ? (dashing ? 'pounce' : null) : act.id;
           actionP = Math.min(1, act.t / Math.max(0.05, act.dur));
           if (act.id === 'primary' || act.id === 'fan' || act.id === 'eraser' || act.id === 'tailwhip') {
             throwP = actionP;

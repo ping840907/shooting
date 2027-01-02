@@ -1054,7 +1054,6 @@ function castSkill(slot) {
   if (char === 'dog' && slot === 'skill1') {
     if (state.dog.pounceActive) return;
     interruptPrimary();
-    triggerLocalAnim('pounce', 0.45);
     executeDogPounce();
     return;
   }
@@ -1963,6 +1962,7 @@ function animate() {
 
         if (pRatio >= 1) {
           d.pounceActive = false;
+          state.mpSendAccum = 1;
           const landPos = camera.position.clone();
           landPos.y = 0.14;
           weapons.triggerDogPounceLand(landPos);

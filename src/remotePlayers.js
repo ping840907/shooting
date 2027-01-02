@@ -323,6 +323,12 @@ export class RemotePlayerManager {
   triggerActionFromFx(peerId, fxKind) {
     const rp = this.players.get(peerId);
     if (!rp || !fxKind) return;
+    if (fxKind === 'dog_pounce') {
+      // dog_pounce FX is sent on LANDING -> immediately end airborne pounce pose!
+      rp.pounce = false;
+      if (rp.fxAction === 'pounce') rp.fxAction = null;
+      return;
+    }
     const map = {
       rubber: { action: 'primary', dur: 0.36 },
       rubber_burst: { action: 'fan', dur: 0.5 },
@@ -335,7 +341,6 @@ export class RemotePlayerManager {
       ult_beam: { action: 'paper_plane', dur: 0.65 },
       dog_lick: { action: 'primary', dur: 0.42 },
       dog_tail: { action: 'tailwhip', dur: 0.55 },
-      dog_pounce: { action: 'pounce', dur: 0.45 },
     };
     const spec = map[fxKind];
     if (!spec) return;
