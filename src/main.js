@@ -543,7 +543,7 @@ function updateCompactSkillLabels() {
   compactAtkIcon.textContent = atkSkill.icon;
   compactAtkName.textContent = atkSkill.name;
 
-  compactUltKey.textContent = isGamepad ? 'Y' : 'F';
+  compactUltKey.textContent = isGamepad ? 'Y/LB' : 'F';
   compactUltIcon.textContent = ultSkill.icon;
   compactUltName.textContent = ultSkill.name;
 

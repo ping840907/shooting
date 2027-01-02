@@ -2087,13 +2087,36 @@ export class WeaponSystem {
           sound.playShieldBounce();
           this._spawnImpactParticles(p.pos, 0x5cc8ff, 8, 3.0, 0.36);
         } else if (p.kind !== 'megaball') {
-          for (const t of this.targets.targets) {
-            if (!this.targets.isTargetActive(t) || t.id === shooterOwner) continue;
-            const tPos = this.targets.getWorldCenter(t);
-            if (p.pos.distanceTo(tPos) < t.hitRadius + 0.12) {
-              this._spawnImpactParticles(p.pos, p.kind === 'eraser' ? 0xffffff : (p.colorHex ?? 0xffb703), 7, 2.6, 0.36);
-              consumed = true;
-              break;
+          // Check swept segment against local player's body capsule so fast shots (e.g. Kai rubber band)
+          // stop cleanly upon hitting the local player instead of passing through and bouncing behind them!
+          const seg = p.pos.clone().sub(prevPos);
+          const segLenSq = seg.lengthSq();
+          let hitLocalPlayer = false;
+          if (segLenSq > 1e-8) {
+            const tProj = THREE.MathUtils.clamp(playerHitPos.clone().sub(prevPos).dot(seg) / segLenSq, 0, 1);
+            const closest = prevPos.clone().addScaledVector(seg, tProj);
+            const dx = closest.x - playerHitPos.x;
+            const dz = closest.z - playerHitPos.z;
+            const dy = closest.y - playerHitPos.y;
+            if (Math.hypot(dx, dz) < 0.66 && Math.abs(dy) < 0.88) {
+              hitLocalPlayer = true;
+            }
+          } else if (distToPlayer < 0.72) {
+            hitLocalPlayer = true;
+          }
+
+          if (hitLocalPlayer) {
+            this._spawnImpactParticles(p.pos, p.kind === 'eraser' ? 0xffffff : (p.colorHex ?? 0xffb703), 8, 2.8, 0.38);
+            consumed = true;
+          } else {
+            for (const t of this.targets.targets) {
+              if (!this.targets.isTargetActive(t) || t.id === shooterOwner) continue;
+              const tPos = this.targets.getWorldCenter(t);
+              if (p.pos.distanceTo(tPos) < t.hitRadius + 0.12) {
+                this._spawnImpactParticles(p.pos, p.kind === 'eraser' ? 0xffffff : (p.colorHex ?? 0xffb703), 7, 2.6, 0.36);
+                consumed = true;
+                break;
+              }
             }
           }
         }

@@ -324,17 +324,18 @@ export class RemotePlayerManager {
     const rp = this.players.get(peerId);
     if (!rp || !fxKind) return;
     const map = {
-      rubber_shot: { action: 'primary', dur: 0.36 },
+      rubber: { action: 'primary', dur: 0.36 },
       rubber_burst: { action: 'fan', dur: 0.5 },
       megaball: { action: 'megaball', dur: 0.62 },
-      chalk_shot: { action: 'primary', dur: 0.38 },
-      eraser_throw: { action: 'eraser', dur: 0.62 },
+      chalk: { action: 'primary', dur: 0.38 },
+      eraser: { action: 'eraser', dur: 0.62 },
       barrier: { action: 'barrier', dur: 0.55 },
-      smoke_ult: { action: 'smoke_ult', dur: 0.68 },
-      finger_shot: { action: 'primary', dur: 0.3 },
-      paper_plane: { action: 'paper_plane', dur: 0.65 },
+      chalky_ult: { action: 'smoke_ult', dur: 0.68 },
+      beam: { action: 'primary', dur: 0.3 },
+      ult_beam: { action: 'paper_plane', dur: 0.65 },
       dog_lick: { action: 'primary', dur: 0.42 },
-      dog_tailwhip: { action: 'tailwhip', dur: 0.55 },
+      dog_tail: { action: 'tailwhip', dur: 0.55 },
+      dog_pounce: { action: 'pounce', dur: 0.45 },
     };
     const spec = map[fxKind];
     if (!spec) return;

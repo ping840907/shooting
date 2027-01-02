@@ -166,7 +166,7 @@ export class GamepadController {
     const fireNow = isBtnPressed(btns[7]); // RT / R2
     const defenseNow = isBtnPressed(btns[6]) || isBtnPressed(btns[1]); // LT / L2 or B
     const attackNow = isBtnPressed(btns[5]) || isBtnPressed(btns[2]); // RB / R1 or X
-    const ultNow = isBtnPressed(btns[3]); // Y / Triangle
+    const ultNow = isBtnPressed(btns[3]) || isBtnPressed(btns[4]); // Y / Triangle or LB / L1
     const confirmNow = isBtnPressed(btns[0]); // A / Cross
     const recenterNow = isBtnPressed(btns[11]) || isBtnPressed(btns[8]); // R3 / Back
     const menuNow = isBtnPressed(btns[9]); // Start / Options
