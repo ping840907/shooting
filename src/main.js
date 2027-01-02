@@ -32,6 +32,7 @@ const mpRoomInput = document.getElementById('mp-room-input');
 const mpNpcToggle = document.getElementById('mp-npc-toggle');
 const btnMpJoin = document.getElementById('btn-mp-join');
 const btnOpenRooms = document.getElementById('btn-open-rooms');
+const btnHudRooms = document.getElementById('btn-hud-rooms');
 const roomListModal = document.getElementById('room-list-modal');
 const btnCloseRooms = document.getElementById('btn-close-rooms');
 const roomLanStatus = document.getElementById('room-lan-status');
