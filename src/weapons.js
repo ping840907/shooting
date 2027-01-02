@@ -1480,7 +1480,11 @@ export class WeaponSystem {
     if (this.dogStorm.active) {
       return new THREE.Vector3(this.dogStorm.pos.x, 0.52, this.dogStorm.pos.z);
     }
-    return this.camera.position;
+    return new THREE.Vector3(
+      this.camera.position.x,
+      Math.max(0.42, this.camera.position.y - 0.3),
+      this.camera.position.z
+    );
   }
 
   // ==================== CLASSMATE ENEMY SKILLS (EXACT PLAYER PIPELINE) ====================

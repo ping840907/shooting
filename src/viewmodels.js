@@ -393,36 +393,45 @@ export class ViewmodelRig {
     tongueGroup.visible = false;
     group.add(tongueGroup);
 
-    // U-shaped golden hindquarters + wagging bushy tail peeking from bottom-right for Tail Whip skill
+    // U-shaped golden flank + hindquarters + wagging bushy tail curving around to the right side of camera view!
     const tailWhipGroup = new THREE.Group();
     tailWhipGroup.position.set(0.32, -0.34, -0.56);
 
-    const hip = new THREE.Mesh(new THREE.CapsuleGeometry(0.115, 0.2, 6, 12), FUR_GOLD);
-    hip.rotation.z = Math.PI / 2.2;
-    hip.rotation.y = -0.35;
-    hip.position.set(0.06, -0.04, 0.04);
+    // Curved golden side-flank connecting from behind-right into the U-turn
+    const flankCurve = new THREE.Mesh(new THREE.CapsuleGeometry(0.105, 0.24, 6, 12), FUR_GOLD);
+    flankCurve.rotation.x = Math.PI / 2.4;
+    flankCurve.rotation.z = -0.32;
+    flankCurve.position.set(0.19, -0.07, 0.14);
+    tailWhipGroup.add(flankCurve);
+
+    // Plump U-bent butt facing forward-sideways alongside the camera
+    const hip = new THREE.Mesh(new THREE.CapsuleGeometry(0.125, 0.2, 6, 12), FUR_GOLD);
+    hip.rotation.z = Math.PI / 2.15;
+    hip.rotation.y = -0.45;
+    hip.position.set(0.05, -0.03, 0.02);
     tailWhipGroup.add(hip);
 
-    const hipCream = new THREE.Mesh(new THREE.SphereGeometry(0.088, 10, 8), FUR_CREAM);
-    hipCream.scale.set(1.1, 0.85, 1.0);
-    hipCream.position.set(-0.02, -0.08, 0.02);
+    const hipCream = new THREE.Mesh(new THREE.SphereGeometry(0.098, 10, 8), FUR_CREAM);
+    hipCream.scale.set(1.12, 0.88, 1.0);
+    hipCream.position.set(-0.04, -0.06, -0.02);
     tailWhipGroup.add(hipCream);
 
-    const hindPaw = new THREE.Mesh(new THREE.SphereGeometry(0.056, 10, 8), FUR_CREAM);
+    const hindPaw = new THREE.Mesh(new THREE.SphereGeometry(0.058, 10, 8), FUR_CREAM);
     hindPaw.scale.set(1.1, 0.72, 1.25);
-    hindPaw.position.set(0.12, -0.13, -0.05);
+    hindPaw.position.set(0.11, -0.14, -0.06);
     tailWhipGroup.add(hindPaw);
 
+    // Fluffy tail whipping vigorously across the front-right view
     const tailPivot = new THREE.Group();
-    tailPivot.position.set(-0.08, -0.02, 0.02);
-    const tailShaft = new THREE.Mesh(new THREE.CapsuleGeometry(0.036, 0.24, 6, 10), FUR_GOLD);
-    tailShaft.rotation.z = 0.55;
-    tailShaft.rotation.x = -0.35;
-    tailShaft.position.set(-0.08, 0.12, -0.08);
+    tailPivot.position.set(-0.09, 0.0, -0.03);
+    const tailShaft = new THREE.Mesh(new THREE.CapsuleGeometry(0.042, 0.28, 6, 10), FUR_GOLD);
+    tailShaft.rotation.z = 0.62;
+    tailShaft.rotation.x = -0.42;
+    tailShaft.position.set(-0.09, 0.13, -0.11);
     tailPivot.add(tailShaft);
 
-    const tailTip = new THREE.Mesh(new THREE.SphereGeometry(0.044, 10, 8), FUR_CREAM);
-    tailTip.position.set(-0.15, 0.23, -0.13);
+    const tailTip = new THREE.Mesh(new THREE.SphereGeometry(0.052, 10, 8), FUR_CREAM);
+    tailTip.position.set(-0.17, 0.25, -0.18);
     tailPivot.add(tailTip);
 
     tailWhipGroup.add(tailPivot);
@@ -694,13 +703,13 @@ export class ViewmodelRig {
         const emerge = Math.sin(t * Math.PI);
         m.tailWhipGroup.visible = true;
         m.tailWhipGroup.position.set(
-          0.34 - emerge * 0.10,
-          -0.44 + emerge * 0.18,
-          -0.56 - emerge * 0.05
+          0.34 - emerge * 0.14,
+          -0.42 + emerge * 0.20,
+          -0.54 - emerge * 0.08
         );
-        m.tailWhipGroup.rotation.y = -0.35 + emerge * 0.45;
-        m.tailPivot.rotation.y = Math.sin(t * Math.PI * 4) * 1.15;
-        m.tailPivot.rotation.z = Math.cos(t * Math.PI * 4) * 0.3;
+        m.tailWhipGroup.rotation.y = -0.3 + emerge * 0.52;
+        m.tailPivot.rotation.y = Math.sin(t * Math.PI * 5) * 1.25;
+        m.tailPivot.rotation.z = Math.cos(t * Math.PI * 5) * 0.34;
       } else {
         m.tailWhipGroup.visible = false;
       }

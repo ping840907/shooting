@@ -115,9 +115,9 @@ renderer.toneMappingExposure = 1.08;
 
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(66, window.innerWidth / window.innerHeight, 0.08, 90);
-const HOME_POS = new THREE.Vector3(0, 1.56, 7.2);
-const DOG_EYE_HEIGHT = 1.12;
-const HUMAN_EYE_HEIGHT = 1.56;
+const HOME_POS = new THREE.Vector3(0, 1.12, 7.2);
+const DOG_EYE_HEIGHT = 0.74;
+const HUMAN_EYE_HEIGHT = 1.12;
 camera.position.copy(HOME_POS);
 scene.add(camera);
 

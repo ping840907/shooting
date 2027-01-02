@@ -295,16 +295,38 @@ function buildDog(p) {
   const white = makeMat(ctx.mats, '#fff7e6');
   const dark = makeMat(ctx.mats, '#23262b');
 
+  // Front chest + shoulders
   const body = new THREE.Group();
   body.position.set(0, 0.42, 0);
-  const torsoMesh = part(new THREE.CapsuleGeometry(0.17, 0.36, 4, 12), fur, 0, 0, 0, true);
-  torsoMesh.rotation.x = Math.PI / 2;
-  body.add(torsoMesh);
-  // 肚子白斑
-  const belly = part(new THREE.SphereGeometry(0.13, 10, 8), white, 0, -0.08, 0.05);
-  belly.scale.set(1, 0.7, 1.4);
-  body.add(belly);
+  const chestMesh = part(new THREE.CapsuleGeometry(0.17, 0.16, 4, 12), fur, 0, 0, 0.11, true);
+  chestMesh.rotation.x = Math.PI / 2;
+  body.add(chestMesh);
+  // 胸前白斑
+  const bellyFront = part(new THREE.SphereGeometry(0.125, 10, 8), white, 0, -0.075, 0.12);
+  bellyFront.scale.set(0.95, 0.72, 1.1);
+  body.add(bellyFront);
   root.add(body);
+
+  // Articulated waist (midSpine) + hindquarters (rear) so Dog can curl into a true U-shape!
+  const midSpine = new THREE.Group();
+  midSpine.position.set(0, 0, 0.02);
+  const waistMesh = part(new THREE.CapsuleGeometry(0.155, 0.14, 4, 10), fur, 0, 0, -0.09, true);
+  waistMesh.rotation.x = Math.PI / 2;
+  midSpine.add(waistMesh);
+  const bellyMid = part(new THREE.SphereGeometry(0.11, 10, 8), white, 0, -0.075, -0.08);
+  bellyMid.scale.set(0.9, 0.68, 1.05);
+  midSpine.add(bellyMid);
+  body.add(midSpine);
+
+  const rear = new THREE.Group();
+  rear.position.set(0, 0, -0.15);
+  const hipMesh = part(new THREE.CapsuleGeometry(0.165, 0.14, 4, 12), fur, 0, 0.005, -0.09, true);
+  hipMesh.rotation.x = Math.PI / 2;
+  rear.add(hipMesh);
+  const rumpCream = part(new THREE.SphereGeometry(0.12, 10, 8), white, 0, -0.04, -0.16);
+  rumpCream.scale.set(1.0, 0.82, 0.72);
+  rear.add(rumpCream);
+  midSpine.add(rear);
 
   // 項圈 + 名牌
   const collar = part(new THREE.TorusGeometry(0.155, 0.025, 8, 16), makeMat(ctx.mats, '#d62828'), 0, 0.0, 0.26, true);
@@ -329,7 +351,6 @@ function buildDog(p) {
   tongue.position.z = 0.16;
   skull.add(tongue);
   addFace(ctx, skull, { r: 0.18, eyeX: 0.07, eyeY: 0.04, mouthY: -0.14, cheekX: 0.11 });
-  // 小黃的嘴套用 snout，所以隱藏共用笑嘴的位置衝突（保留眼睛與腮紅）
   // 垂耳
   const ears = [-1, 1].map((s) => {
     const g = new THREE.Group();
@@ -343,26 +364,27 @@ function buildDog(p) {
   });
   body.add(head);
 
-  // 尾巴
+  // 尾巴（掛載在 rear 後半身，捲成 U 字形時跟著屁股彎到正面同側！）
   const tail = new THREE.Group();
-  tail.position.set(0, 0.08, -0.32);
-  const tailMesh = part(new THREE.CapsuleGeometry(0.035, 0.2, 4, 8), fur, 0, 0.1, 0);
-  tail.add(tailMesh);
+  tail.position.set(0, 0.08, -0.2);
+  const tailMesh = part(new THREE.CapsuleGeometry(0.038, 0.22, 4, 8), fur, 0, 0.11, 0);
+  const tailTip = part(new THREE.SphereGeometry(0.045, 8, 8), white, 0, 0.22, 0);
+  tail.add(tailMesh, tailTip);
   tail.rotation.x = -0.6;
-  body.add(tail);
+  rear.add(tail);
 
-  // 四條腿（FR, FL, BR, BL）
+  // 四條腿（前腳 FR/FL 掛於 body，後腳 BR/BL 掛於 rear，U 字形捲曲時自然跟著屁股擺動）
   const legs = [];
   [
-    [-0.1, 0.42, 0.2],
-    [0.1, 0.42, 0.2],
-    [-0.1, 0.42, -0.2],
-    [0.1, 0.42, -0.2],
-  ].forEach(([x, y, z]) => {
+    { parent: body, x: -0.1, y: -0.06, z: 0.2 },
+    { parent: body, x: 0.1, y: -0.06, z: 0.2 },
+    { parent: rear, x: -0.1, y: -0.06, z: -0.07 },
+    { parent: rear, x: 0.1, y: -0.06, z: -0.07 },
+  ].forEach(({ parent, x, y, z }) => {
     const g = limb(fur, 0.32, 0.055);
-    g.position.set(x, y - 0.06, z);
+    g.position.set(x, y, z);
     g.add(part(new THREE.SphereGeometry(0.06, 8, 8), white, 0, -0.3, 0.015));
-    root.add(g);
+    parent.add(g);
     legs.push(g);
   });
 
@@ -374,7 +396,7 @@ function buildDog(p) {
   return {
     ctx,
     root,
-    rig: { body, head, skull, tail, ears, legs, tongue, hand: mouth },
+    rig: { body, midSpine, rear, head, skull, tail, ears, legs, tongue, hand: mouth },
   };
 }
 
@@ -496,13 +518,13 @@ export function poseCharacter(model, state) {
         ? [-1.3, -1.3, 1.05, 1.05]
         : [sw4, -sw4, -sw4, sw4];
 
-    // Tail whip 360° body spin
-    let bodyYaw = 0;
+    // U-shaped curl during Tail Whip: bend midSpine & rear around to the front-right side
+    // so the dog's butt swings up alongside its head/view to slap forward with its tail!
+    const curl = isTailWhip ? Math.sin(actP * Math.PI) : 0;
+    const bodyYaw = isTailWhip ? -0.22 * curl : 0;
     let bodyPitch = isPounce ? -0.35 : 0;
     if (isTailWhip) {
-      const spinPhase = THREE.MathUtils.clamp((actP - 0.1) / 0.75, 0, 1);
-      bodyYaw = ease(spinPhase) * Math.PI * 2;
-      bodyPitch = 0.12 * Math.sin(actP * Math.PI);
+      bodyPitch = 0.08 * curl;
     } else if (isLick) {
       bodyPitch = 0.22 * Math.sin(actP * Math.PI);
     } else if (isStorm) {
@@ -510,17 +532,22 @@ export function poseCharacter(model, state) {
     }
 
     approach(r.body.rotation, 'x', down ? 0 : bodyPitch, isTailWhip ? kFast : k);
-    if (isTailWhip) {
-      r.body.rotation.y = bodyYaw;
-    } else {
-      approach(r.body.rotation, 'y', 0, k);
+    approach(r.body.rotation, 'y', down ? 0 : bodyYaw, isTailWhip ? kFast : k);
+    if (r.midSpine) {
+      const spineTarget = down ? 0 : isTailWhip ? 1.18 * curl : isStorm ? Math.sin(time * 22 + phase) * 0.22 : Math.sin(time * 11 + phase) * 0.08 * walk;
+      approach(r.midSpine.rotation, 'y', spineTarget, isTailWhip ? kFast : k);
+    }
+    if (r.rear) {
+      const rearTarget = down ? 0 : isTailWhip ? 1.48 * curl : isStorm ? Math.sin(time * 22 + phase - 0.6) * 0.26 : Math.sin(time * 11 + phase - 0.5) * 0.1 * walk;
+      approach(r.rear.rotation, 'y', rearTarget, isTailWhip ? kFast : k);
+      approach(r.rear.rotation, 'z', down ? 0 : isTailWhip ? -0.18 * curl : 0, isTailWhip ? kFast : k);
     }
     r.legs.forEach((l, i) => approach(l.rotation, 'x', legTargets[i], k));
-    const hop = isLick ? Math.sin(actP * Math.PI) * 0.08 : isTailWhip ? Math.sin(actP * Math.PI) * 0.12 : 0;
+    const hop = isLick ? Math.sin(actP * Math.PI) * 0.08 : isTailWhip ? curl * 0.07 : 0;
     const bob = down ? 0 : Math.abs(Math.sin(time * gallopFreq + phase)) * 0.03 * (isStorm ? 1 : walk) + Math.sin(time * 2.4 + phase) * 0.006;
     r.body.position.y = 0.42 + bob + hop;
 
-    // Tail wag (violent whip during tailwhip, helicopter during storm)
+    // Tail wag (violent whip forward-sideways from the U-bent butt during tailwhip, helicopter during storm)
     const wag = down
       ? 0
       : isTailWhip
@@ -529,7 +556,7 @@ export function poseCharacter(model, state) {
           ? Math.sin(time * 28 + phase) * 1.05
           : Math.sin(time * (8 + walk * 6) + phase) * 0.55;
     approach(r.tail.rotation, 'y', wag, isTailWhip || isStorm ? 0.85 : 0.5);
-    approach(r.tail.rotation, 'x', down ? 0.4 : isTailWhip ? -1.05 : -0.6, kFast);
+    approach(r.tail.rotation, 'x', down ? 0.4 : isTailWhip ? -1.18 : -0.6, kFast);
     const tailScale = isTailWhip ? 1.45 : isStorm ? 1.2 : 1.0;
     approach(r.tail.scale, 'x', tailScale, kFast);
     approach(r.tail.scale, 'y', tailScale, kFast);
@@ -566,8 +593,15 @@ export function poseCharacter(model, state) {
     headX += -flinch * 0.45;
     if (guard === 'catch') headX = -0.55 + Math.sin(time * 6) * 0.08;
     if (isPounce) headX = -0.3 - clampedPitch * 0.35;
+    const headYaw = down
+      ? 0
+      : isTailWhip
+        ? 0.22 * curl
+        : silenced
+          ? Math.sin(time * 7) * 0.25
+          : Math.sin(time * 0.9 + phase) * 0.14 * (1 - walk);
     approach(r.head.rotation, 'x', down ? 0.3 : headX, k);
-    approach(r.head.rotation, 'y', down ? 0 : (silenced ? Math.sin(time * 7) * 0.25 : Math.sin(time * 0.9 + phase) * 0.14 * (1 - walk)), k);
+    approach(r.head.rotation, 'y', headYaw, isTailWhip ? kFast : k);
     approach(r.head.rotation, 'z', down ? 0 : (silenced ? Math.sin(time * 9) * 0.22 : 0), k);
     return;
   }
