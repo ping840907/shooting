@@ -16,7 +16,7 @@ const selectedPreview = document.getElementById('selected-preview');
 const comicLayer = document.getElementById('comic-layer');
 const smokeOverlay = document.getElementById('smoke-overlay');
 const shieldOverlay = document.getElementById('shield-overlay');
-const catchOverlay = document.getElementById('catch-overlay');
+const silenceOverlay = document.getElementById('silence-overlay');
 const cradleOverlay = document.getElementById('cradle-overlay');
 const dashOverlay = document.getElementById('dash-overlay');
 
@@ -44,6 +44,7 @@ const mouseSensVal = document.getElementById('mouse-sens-val');
 const movePad = document.getElementById('move-pad');
 const moveKnob = document.getElementById('move-knob');
 
+const btnJump = document.getElementById('btn-jump');
 const btnSkill1 = document.getElementById('btn-skill-1');
 const btnSkill2 = document.getElementById('btn-skill-2');
 const btnSkillUlt = document.getElementById('btn-skill-ult');
@@ -106,6 +107,8 @@ const MOVE_PROFILES = {
 
 // ==================== GAME STATE ====================
 const DOG_MAX_POUNCE_CHARGES = 3;
+const JUMP_VELOCITY = 6.2;
+const JUMP_GRAVITY = 17.5;
 
 const state = {
   mode: 'menu', // 'menu' | 'playing'
@@ -118,8 +121,10 @@ const state = {
   chargeTime: 0,
   kaiQueuedRatio: null,
   kaiOverstretched: false,
-  primaryHeldSources: new Set(), // 'space' | 'button' | 'mouse' -> allows simultaneous multi-input hold!
+  primaryHeldSources: new Set(), // 'gamepad' | 'button' | 'mouse' -> allows simultaneous multi-input hold!
   primaryCd: 0,
+  silenceTimer: 0,
+  jump: { offset: 0, velY: 0, grounded: true },
   cooldowns: {
     kai: { skill1: 0, skill2: 0, ult: 0 },
     chalky: { skill1: 0, skill2: 0, ult: 0 },
@@ -183,13 +188,12 @@ function handleEnemyHitPlayer(result, worldPos, shotLabel = '投射物') {
     state.score += 55;
     hudScore.textContent = String(state.score);
     spawnComicPop(`翻花繩彈回${shotLabel}！+55`, worldPos, '#ffd166', 1.22);
-  } else if (result === 'caught') {
-    sound.playDogCatchChomp();
-    viewmodels.triggerDogChomp();
-    if (weapons) weapons.spawnCatchBurst(worldPos);
-    state.score += 60;
-    hudScore.textContent = String(state.score);
-    spawnComicPop(`一口接住${shotLabel}！無效！+60`, worldPos, '#ffd166', 1.2);
+  } else if (result === 'silenced') {
+    state.silenceTimer = Math.max(state.silenceTimer, 2.2);
+    interruptPrimary();
+    aimController.addShake(0.028);
+    sound.playRubberOof();
+    spawnComicPop(`🐾 被小黃尾巴掃暈！暫時無法出招！`, null, '#c084fc', 1.15);
   } else if (result === 'blocked') {
     sound.playShieldBounce();
     state.score += 50;
@@ -212,7 +216,7 @@ if (import.meta.env.DEV) {
   window.__targets = targetManager;
   // ?demo=enemy：每 3.2 秒讓所有標靶角色輪流施放招式（僅開發環境，方便視覺檢查）
   if (new URLSearchParams(location.search).get('demo') === 'enemy') {
-    const order = { kai: ['primary', 'fan', 'cradle'], chalky: ['primary', 'eraser', 'barrier'], bang: ['primary', 'rapid', 'shield'], dog: ['primary', 'pounce', 'catch'] };
+    const order = { kai: ['primary', 'fan', 'cradle'], chalky: ['primary', 'eraser', 'barrier'], bang: ['primary', 'rapid', 'shield'], dog: ['primary', 'pounce', 'tailwhip'] };
     let n = 0;
     setInterval(() => {
       targetManager.targets.forEach((t, i) => {
@@ -264,8 +268,13 @@ weapons = new WeaponSystem(
     onShieldChange: (active) => {
       shieldOverlay.classList.toggle('is-active', active);
     },
-    onCatchChange: (active) => {
-      catchOverlay.classList.toggle('is-active', active);
+    onDogStormEnd: (endPos) => {
+      viewmodels.root.visible = true;
+      reticle.classList.remove('hidden');
+      camera.position.set(endPos.x, DOG_EYE_HEIGHT, endPos.z);
+      camera.rotation.order = 'YXZ';
+      aimController._applyCameraRotation(0, 0);
+      spawnComicPop('呼～撒嬌風暴結束！', null, '#ffd166', 1.0);
     },
     onCradleChange: (active) => {
       cradleOverlay.classList.toggle('is-active', active);
@@ -280,6 +289,7 @@ const gamepadController = new GamepadController({
   onPrimaryPress: () => startPrimaryAction('gamepad'),
   onPrimaryRelease: () => releasePrimaryAction('gamepad'),
   onSkill: (slot) => castSkill(slot),
+  onJump: () => triggerJump(),
   onSelectChar: (charId) => selectCharacter(charId),
   onRecenter: () => {
     aimController.recenter();
@@ -390,13 +400,24 @@ function resolvePlayerPosition(pos, allowOverLowDesks = false, barriers = [], ac
   }
 }
 
+function triggerJump() {
+  if (state.mode !== 'playing') return false;
+  if (state.dog.pounceActive) return false;
+  if (weapons && weapons.isDogStormActive()) return false;
+  if (!state.jump.grounded) return false;
+  sound.ensureContext();
+  state.jump.grounded = false;
+  state.jump.velY = JUMP_VELOCITY;
+  return true;
+}
+
 function executeDogPounce() {
   const d = state.dog;
-  if (d.pounceCharges <= 0) return false;
+  if (d.pounceActive || d.pounceCharges <= 0) return false;
 
   d.pounceCharges--;
   if (d.pounceRechargeTimer <= 0) {
-    d.pounceRechargeTimer = weapons.isZoomiesActive() ? 1.0 : CHARACTERS.dog.skills.skill1.cooldown;
+    d.pounceRechargeTimer = CHARACTERS.dog.skills.skill1.cooldown;
   }
 
   const input = getMoveInputLocal();
@@ -422,8 +443,7 @@ function executeDogPounce() {
 
   d.pounceActive = true;
   d.pounceTime = 0;
-  const leapSpeed = weapons.isZoomiesActive() ? 14.2 : 11.8;
-  d.pounceVel.copy(worldDir).multiplyScalar(leapSpeed);
+  d.pounceVel.copy(worldDir).multiplyScalar(11.8);
 
   const popPos = camera.position.clone().addScaledVector(forward, 2.2);
   spawnComicPop(label, popPos, '#f2b450', 1.12);
@@ -479,7 +499,13 @@ function selectCharacter(charId) {
 
   if (!isDog) {
     state.dog.pounceActive = false;
-    weapons.cancelDogCatch();
+    if (weapons.isDogStormActive()) {
+      weapons.cancelDogStorm(false);
+      viewmodels.root.visible = true;
+      reticle.classList.remove('hidden');
+      camera.rotation.order = 'YXZ';
+      aimController._applyCameraRotation(0, 0);
+    }
     dashOverlay.classList.remove('is-active');
   }
   if (charId !== 'kai') {
@@ -487,6 +513,17 @@ function selectCharacter(charId) {
   }
   if (charId !== 'bang') {
     weapons.cancelBangRapid();
+  }
+
+  // Dynamic fan layout: bottom = Defense/Movement, middle = Attack, top = Ultimate
+  if (isDog) {
+    btnSkill1.dataset.fanSlot = 'bottom'; // 飛身撲擊 (Movement)
+    btnSkill2.dataset.fanSlot = 'middle'; // 搖尾巴 (Attack)
+    btnSkillUlt.dataset.fanSlot = 'top';  // 暴風撒嬌 (Ult)
+  } else {
+    btnSkill2.dataset.fanSlot = 'bottom'; // Defense
+    btnSkill1.dataset.fanSlot = 'middle'; // Attack
+    btnSkillUlt.dataset.fanSlot = 'top';  // Ult
   }
 
   const c = CHARACTERS[charId];
@@ -529,10 +566,10 @@ function updateAimTip() {
     ? '🎯 FPS 滑鼠已鎖定（ESC 釋放游標）｜'
     : '點擊畫面鎖定滑鼠瞄準（或拖曳／陀螺儀）｜';
   const tips = {
-    kai: `${lockPrefix}WASD 移動｜長按蓄力高分真實彈射｜E 翻花繩反彈`,
-    chalky: `${lockPrefix}WASD 走進煙霧輸一半｜Q 板擦造霧標記｜E 身前畫結界｜F 自身大霧`,
-    bang: `${lockPrefix}WASD 移動｜零延遲手指槍（7 發倒靶）｜E 空氣盾・Q 極速雙指連發`,
-    dog: `${lockPrefix}WASD 定向｜Q / Shift 360° 飛撲｜E 張嘴接住｜左鍵狂舔`,
+    kai: `${lockPrefix}WASD 移動・Space 跳躍｜長按蓄力真實彈射（每彈減半）｜Q 五指齊射｜E 翻花繩（持續・僅正面）｜F 橡皮筋大球`,
+    chalky: `${lockPrefix}WASD 移動・Space 跳躍｜Q 板擦造霧標記｜E 身前畫結界｜F 自身大霧`,
+    bang: `${lockPrefix}WASD 移動・Space 跳躍｜零延遲手指槍（7 發倒靶）｜E 空氣盾・Q 極速雙指連發`,
+    dog: `${lockPrefix}WASD 定向・Space 跳躍｜Q / Shift 360° 飛撲｜E 搖尾巴封鎖出招｜F 俯瞰暴風撒嬌`,
   };
   aimTip.textContent = tips[charId] || tips.kai;
 }
@@ -573,11 +610,15 @@ function updateCooldownUI() {
     }
   });
 
-  // Visual lock feedback for mutually exclusive primary & skills
+  // Sustained Cat's Cradle active highlight
+  btnSkill2.classList.toggle('is-active-toggle', char === 'kai' && weapons.isKaiCradleActive());
+
+  // Visual lock feedback for mutually exclusive primary & skills / silence / dog storm
+  const silencedOrStorm = state.silenceTimer > 0 || weapons.isDogStormActive();
   btnFire.classList.toggle('is-locked', isPrimaryLocked());
-  btnSkill1.classList.remove('is-locked');
-  btnSkill2.classList.remove('is-locked');
-  btnSkillUlt.classList.remove('is-locked');
+  btnSkill1.classList.toggle('is-locked', silencedOrStorm);
+  btnSkill2.classList.toggle('is-locked', silencedOrStorm);
+  btnSkillUlt.classList.toggle('is-locked', silencedOrStorm);
 }
 
 // ==================== COMBAT ACTIONS ====================
@@ -590,6 +631,8 @@ function showLockHint(text) {
 }
 
 function isPrimaryLocked() {
+  if (state.silenceTimer > 0) return true;
+  if (weapons.isDogStormActive()) return true;
   if (state.activeChar === 'kai' && weapons.isKaiSkillBusy()) return true;
   if (state.activeChar === 'bang' && weapons.isBangRapidActive()) return true;
   return false;
@@ -620,15 +663,33 @@ function beginKaiCharge() {
   btnFire.classList.add('is-charging');
 }
 
+function cancelKaiCradleWithCooldown(showPop = false) {
+  if (weapons.isKaiCradleActive() && weapons.cancelKaiCradle()) {
+    state.cooldowns.kai.skill2 = CHARACTERS.kai.skills.skill2.cooldown;
+    if (showPop) spawnComicPop('翻花繩收起！', null, '#ffd166', 0.95);
+    return true;
+  }
+  return false;
+}
+
 function startPrimaryAction(source = 'button') {
   if (state.mode !== 'playing') return;
   sound.ensureContext();
+  if (state.silenceTimer > 0) {
+    showLockHint('🐾 被尾巴掃暈中，暫時無法出招！');
+    return;
+  }
+  if (weapons.isDogStormActive()) {
+    showLockHint('暴風撒嬌進行中！');
+    return;
+  }
   state.primaryHeldSources.add(source);
   if (isPrimaryLocked()) {
     showLockHint(state.activeChar === 'kai' ? '技能施放中無法普攻！' : '雙指連發中無法普攻！');
     return;
   }
   if (state.activeChar === 'kai') {
+    cancelKaiCradleWithCooldown(true);
     state.kaiOverstretched = false;
     beginKaiCharge();
   } else {
@@ -648,7 +709,7 @@ function releasePrimaryAction(source = 'button') {
     const ratio = Math.min(1, state.chargeTime / 0.95);
     state.chargeTime = 0;
     viewmodels.setCharge(0);
-    if (weapons.isKaiSkillBusy()) return;
+    if (weapons.isKaiSkillBusy() || state.silenceTimer > 0) return;
     if (state.primaryCd <= 0) {
       state.primaryCd = CHARACTERS.kai.skills.primary.cooldown;
       weapons.fireKaiPrimary(ratio);
@@ -665,6 +726,7 @@ function fireInstantPrimary() {
   const char = state.activeChar;
   state.primaryCd = CHARACTERS[char].skills.primary.cooldown;
   if (char === 'kai') {
+    cancelKaiCradleWithCooldown(true);
     weapons.fireKaiPrimary(0.08);
   } else if (char === 'chalky') {
     weapons.fireChalkyPrimary();
@@ -678,17 +740,39 @@ function fireInstantPrimary() {
 function castSkill(slot) {
   if (state.mode !== 'playing') return;
   sound.ensureContext();
+  if (state.silenceTimer > 0) {
+    showLockHint('🐾 被尾巴掃暈中，暫時無法使用技能！');
+    return;
+  }
+  if (weapons.isDogStormActive()) {
+    showLockHint('暴風撒嬌進行中！');
+    return;
+  }
   const char = state.activeChar;
   const cds = state.cooldowns[char];
 
+  // Kai sustained Cat's Cradle toggle off -> enters 2.0s cooldown AFTER manual cancellation
+  if (char === 'kai' && slot === 'skill2' && weapons.isKaiCradleActive()) {
+    cancelKaiCradleWithCooldown(true);
+    return;
+  }
+
   if (char === 'dog' && slot === 'skill1') {
+    if (state.dog.pounceActive) return;
     interruptPrimary();
     executeDogPounce();
     return;
   }
 
   if (cds[slot] > 0) return;
-  cds[slot] = CHARACTERS[char].skills[slot].cooldown;
+
+  // Kai Cradle does NOT enter cooldown on activation; only on cancel/interrupt
+  if (!(char === 'kai' && slot === 'skill2')) {
+    if (char === 'kai') {
+      cancelKaiCradleWithCooldown(false);
+    }
+    cds[slot] = CHARACTERS[char].skills[slot].cooldown;
+  }
 
   // 技能成功施放 → 立刻停用當前普攻（蓄力／按住連發）
   interruptPrimary();
@@ -706,11 +790,13 @@ function castSkill(slot) {
     if (slot === 'skill2') weapons.castBangSkill2();
     if (slot === 'ult') weapons.castBangUlt();
   } else if (char === 'dog') {
-    if (slot === 'skill2') weapons.castDogCatch();
+    if (slot === 'skill2') weapons.castDogTailWhip();
     if (slot === 'ult') {
-      state.dog.pounceCharges = DOG_MAX_POUNCE_CHARGES;
-      state.dog.pounceRechargeTimer = 0;
+      state.dog.pounceActive = false;
+      state.jump = { offset: 0, velY: 0, grounded: true };
       weapons.castDogUlt();
+      viewmodels.root.visible = false;
+      reticle.classList.add('hidden');
     }
   }
 }
@@ -856,7 +942,13 @@ document.getElementById('btn-back-menu').addEventListener('click', () => {
   startScreen.classList.remove('hidden');
   settingsPopover.classList.add('hidden');
   dashOverlay.classList.remove('is-active');
-  weapons.cancelDogCatch();
+  silenceOverlay.classList.remove('is-active');
+  state.silenceTimer = 0;
+  state.jump = { offset: 0, velY: 0, grounded: true };
+  weapons.cancelDogStorm(false);
+  viewmodels.root.visible = true;
+  reticle.classList.remove('hidden');
+  camera.rotation.order = 'YXZ';
   weapons.cancelKaiSkills();
   weapons.cancelBangRapid();
   camera.position.copy(HOME_POS);
@@ -922,7 +1014,8 @@ mouseSensSlider.addEventListener('input', () => {
   mouseSensVal.textContent = `${v.toFixed(1)}x`;
 });
 
-// Multi-touch simultaneous skill buttons (work while holding #move-pad or #btn-fire!)
+// Multi-touch simultaneous skill & jump buttons (work while holding #move-pad or #btn-fire!)
+if (btnJump) bindMultiTouchButton(btnJump, () => triggerJump());
 bindMultiTouchButton(btnSkill1, () => castSkill('skill1'));
 bindMultiTouchButton(btnSkill2, () => castSkill('skill2'));
 bindMultiTouchButton(btnSkillUlt, () => castSkill('ult'));
@@ -1038,7 +1131,7 @@ window.addEventListener('keydown', (e) => {
       aimController.recenter();
       spawnComicPop('🎯 視角已校準！', null, '#e5f6f2', 0.95);
     } else if (code === 'Space') {
-      startPrimaryAction('space');
+      triggerJump();
     }
   }
 });
@@ -1046,9 +1139,6 @@ window.addEventListener('keydown', (e) => {
 window.addEventListener('keyup', (e) => {
   const code = e.code;
   state.pressedCodes.delete(code);
-  if (code === 'Space') {
-    releasePrimaryAction('space');
-  }
 });
 
 // Prevent stuck keys when window loses focus
@@ -1216,11 +1306,19 @@ function animate() {
   const dt = Math.min(clock.getDelta(), 0.05);
   const elapsed = clock.elapsedTime;
 
+  const stormActive = weapons.isDogStormActive();
   gamepadController.update(dt, state.mode, aimController.mouseSensitivity);
   classroom.update(dt, elapsed);
-  aimController.update(dt, state.mode !== 'playing', elapsed);
+  if (!stormActive) {
+    aimController.update(dt, state.mode !== 'playing', elapsed);
+  }
 
-  // Universal 360° player movement for ALL characters + Dog 3-charge Pounce
+  if (state.silenceTimer > 0) {
+    state.silenceTimer = Math.max(0, state.silenceTimer - dt);
+  }
+  silenceOverlay.classList.toggle('is-active', state.silenceTimer > 0 && state.mode === 'playing');
+
+  // Universal 360° player movement + Jump + Dog 3-charge Pounce / Overhead Storm
   if (state.mode === 'playing') {
     const d = state.dog;
 
@@ -1230,67 +1328,83 @@ function animate() {
       if (d.pounceRechargeTimer <= 0) {
         d.pounceCharges++;
         if (d.pounceCharges < DOG_MAX_POUNCE_CHARGES) {
-          d.pounceRechargeTimer = weapons.isZoomiesActive() ? 1.0 : CHARACTERS.dog.skills.skill1.cooldown;
+          d.pounceRechargeTimer = CHARACTERS.dog.skills.skill1.cooldown;
         } else {
           d.pounceRechargeTimer = 0;
         }
       }
     }
 
-    const input = getMoveInputLocal();
-    const { forward, right } = getHorizontalBasis();
-    const profile = MOVE_PROFILES[state.activeChar] || MOVE_PROFILES.kai;
-    const isDog = state.activeChar === 'dog';
-    const zoomies = isDog && weapons.isZoomiesActive();
+    if (stormActive) {
+      // Overhead bird's-eye camera watching the actual 3D dog storm!
+      viewmodels.root.visible = false;
+      reticle.classList.add('hidden');
+      const storm = weapons.getDogStormState();
+      const desiredCamPos = new THREE.Vector3(storm.center.x, 7.6, storm.center.z + 3.8);
+      camera.position.lerp(desiredCamPos, 1 - Math.exp(-dt * 8));
+      camera.lookAt(storm.center.x, 0.35, storm.center.z);
+      viewmodels.setRunSpeed(0);
+      dashOverlay.classList.add('is-active');
+    } else {
+      const input = getMoveInputLocal();
+      const { forward, right } = getHorizontalBasis();
+      const profile = MOVE_PROFILES[state.activeChar] || MOVE_PROFILES.kai;
+      const isDog = state.activeChar === 'dog';
+      const baseSpeed = state.activeChar === 'kai' && state.isCharging ? profile.chargeSpeed : profile.speed;
 
-    const baseSpeed = zoomies
-      ? 7.8
-      : (state.activeChar === 'kai' && state.isCharging ? profile.chargeSpeed : profile.speed);
+      const moveVec = new THREE.Vector3();
+      const inPounce = isDog && d.pounceActive;
 
-    const moveVec = new THREE.Vector3();
-    const inPounce = isDog && d.pounceActive;
+      if (input.len > 0.05 && !inPounce) {
+        moveVec.addScaledVector(forward, input.forward).addScaledVector(right, input.right);
+        moveVec.multiplyScalar(baseSpeed * dt);
+      }
 
-    if (input.len > 0.05 && !inPounce) {
-      moveVec.addScaledVector(forward, input.forward).addScaledVector(right, input.right);
-      moveVec.multiplyScalar(baseSpeed * dt);
-    }
-
-    let targetY = profile.eyeHeight;
-    if (inPounce) {
-      d.pounceTime += dt;
-      const pRatio = Math.min(1, d.pounceTime / d.pounceDuration);
-      moveVec.addScaledVector(d.pounceVel, dt);
-      targetY = DOG_EYE_HEIGHT + Math.sin(pRatio * Math.PI) * 1.15;
-
-      if (pRatio >= 1) {
-        d.pounceActive = false;
-        const landPos = camera.position.clone();
-        landPos.y = 0.14;
-        const hits = weapons.triggerDogPounceLand(landPos);
-        if (hits > 0 && d.pounceCharges < DOG_MAX_POUNCE_CHARGES) {
-          d.pounceCharges++;
-          spawnComicPop('撲中！飛撲充能 +1', null, '#ffd166', 0.95);
+      // Universal jump physics
+      if (!state.jump.grounded && !inPounce) {
+        state.jump.velY -= JUMP_GRAVITY * dt;
+        state.jump.offset += state.jump.velY * dt;
+        if (state.jump.offset <= 0) {
+          state.jump.offset = 0;
+          state.jump.velY = 0;
+          state.jump.grounded = true;
         }
       }
+
+      let targetY = profile.eyeHeight + state.jump.offset;
+      if (inPounce) {
+        d.pounceTime += dt;
+        const pRatio = Math.min(1, d.pounceTime / d.pounceDuration);
+        moveVec.addScaledVector(d.pounceVel, dt);
+        targetY = DOG_EYE_HEIGHT + Math.sin(pRatio * Math.PI) * 1.15;
+
+        if (pRatio >= 1) {
+          d.pounceActive = false;
+          const landPos = camera.position.clone();
+          landPos.y = 0.14;
+          weapons.triggerDogPounceLand(landPos);
+        }
+      }
+
+      camera.position.x += moveVec.x;
+      camera.position.z += moveVec.z;
+      const allowOverLowDesks = inPounce || state.jump.offset > 0.55;
+      resolvePlayerPosition(camera.position, allowOverLowDesks, weapons.chalkBarriers, state.activeChar);
+
+      const runSpeed = moveVec.length() / Math.max(dt, 0.001);
+      viewmodels.setRunSpeed(runSpeed);
+      const bobFreq = isDog ? 16 : 11;
+      const bobAmp = isDog ? 0.024 : 0.016;
+      const bob = !inPounce && state.jump.grounded && runSpeed > 0.5 ? Math.sin(elapsed * bobFreq) * bobAmp : 0;
+      const desiredY = targetY + bob;
+      if (inPounce || !state.jump.grounded || Math.abs(camera.position.y - desiredY) < 0.004) {
+        camera.position.y = desiredY;
+      } else {
+        camera.position.y = THREE.MathUtils.lerp(camera.position.y, desiredY, 1 - Math.exp(-dt * 26));
+      }
+
+      dashOverlay.classList.toggle('is-active', inPounce);
     }
-
-    camera.position.x += moveVec.x;
-    camera.position.z += moveVec.z;
-    resolvePlayerPosition(camera.position, inPounce, weapons.chalkBarriers, state.activeChar);
-
-    const runSpeed = moveVec.length() / Math.max(dt, 0.001);
-    viewmodels.setRunSpeed(runSpeed);
-    const bobFreq = isDog ? 16 : 11;
-    const bobAmp = isDog ? 0.024 : 0.016;
-    const bob = !inPounce && runSpeed > 0.5 ? Math.sin(elapsed * bobFreq) * bobAmp : 0;
-    const desiredY = targetY + bob;
-    if (inPounce || Math.abs(camera.position.y - desiredY) < 0.004) {
-      camera.position.y = desiredY;
-    } else {
-      camera.position.y = THREE.MathUtils.lerp(camera.position.y, desiredY, 1 - Math.exp(-dt * 26));
-    }
-
-    dashOverlay.classList.toggle('is-active', inPounce || zoomies);
 
     // Fire buffered Kai quick-tap release the instant cooldown ends (if no Kai skill is active)
     if (state.activeChar === 'kai' && state.kaiQueuedRatio !== null && state.primaryCd <= 0 && !isPrimaryLocked()) {
@@ -1311,7 +1425,7 @@ function animate() {
       beginKaiCharge();
     }
 
-    // Continuous auto-fire while holding Fire / Space for non-charge characters (blocked during Bang Rapid Fire)
+    // Continuous auto-fire while holding Fire for non-charge characters (blocked during Bang Rapid Fire / silence / storm)
     if (state.primaryHeldSources.size > 0 && state.activeChar !== 'kai' && !isPrimaryLocked() && state.primaryCd <= 0) {
       fireInstantPrimary();
     }
@@ -1325,10 +1439,10 @@ function animate() {
   targetManager.update(
     dt,
     elapsed,
-    camera.position,
+    weapons.getPlayerHitPosition(),
     state.mode === 'playing',
     weapons.isShieldActive(),
-    weapons.isDogCatchActive(),
+    false,
     weapons.isKaiCradleActive(),
     classroom.colliders,
     (p0, p1, label) => weapons.checkBarrierHitSegment(p0, p1, label, 'enemy')
@@ -1370,7 +1484,7 @@ function animate() {
     passiveBarFill.style.width = `${clamped * 100}%`;
     passiveLabel.textContent = `蓄力 ${Math.round(clamped * 100)}%｜命中 +${previewPts} 分`;
 
-    if (state.chargeTime > 1.65) {
+    if (state.chargeTime > 30.0) {
       state.isCharging = false;
       state.chargeTime = 0;
       state.kaiOverstretched = true;
@@ -1393,8 +1507,8 @@ function animate() {
     } else if (state.activeChar === 'bang') {
       passiveBarFill.style.width = `${Math.min(100, state.combo * 14)}%`;
     } else {
-      const pct = weapons.isDogCatchActive()
-        ? (weapons.dogCatchTimer / 3.5) * 100
+      const pct = weapons.isDogStormActive()
+        ? (weapons.getDogStormState().timer / 5.5) * 100
         : (state.dog.pounceCharges / DOG_MAX_POUNCE_CHARGES) * 100;
       passiveBarFill.style.width = `${Math.min(100, pct)}%`;
     }

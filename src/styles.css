@@ -910,7 +910,7 @@ body {
   transition: opacity 0.4s ease;
 }
 
-/* Bottom Skill Dock */
+/* Bottom Thumb Controls: Left-only Move Pad | Right inset Fire + Fan Skills + Jump */
 .hud-bottom {
   display: flex;
   align-items: flex-end;
@@ -918,12 +918,97 @@ body {
   gap: 12px;
 }
 
-.skill-dock-left,
-.skill-dock-right {
+.skill-dock-left {
   pointer-events: auto;
   display: flex;
   align-items: flex-end;
-  gap: 10px;
+}
+
+.right-action-cluster {
+  position: relative;
+  width: 310px;
+  height: 245px;
+  pointer-events: none;
+  flex-shrink: 0;
+}
+
+.right-action-cluster > * {
+  pointer-events: auto;
+  position: absolute;
+}
+
+.right-action-cluster .fire-btn {
+  right: 34px;
+  bottom: 26px;
+  width: 92px;
+  height: 92px;
+}
+
+.right-action-cluster .skill-btn {
+  width: 78px;
+  height: 72px;
+}
+
+.right-action-cluster .skill-btn[data-fan-slot="bottom"] {
+  right: 152px;
+  bottom: 26px;
+}
+
+.right-action-cluster .skill-btn[data-fan-slot="middle"] {
+  right: 132px;
+  bottom: 112px;
+}
+
+.right-action-cluster .skill-btn[data-fan-slot="top"] {
+  right: 52px;
+  bottom: 146px;
+}
+
+.jump-btn {
+  right: 242px;
+  bottom: 26px;
+  width: 58px;
+  height: 58px;
+  border-radius: 50%;
+  appearance: none;
+  font-family: inherit;
+  background: rgba(250, 244, 230, 0.94);
+  color: var(--ink);
+  border: 2.5px solid var(--ink);
+  box-shadow: var(--shadow-comic-sm);
+  cursor: pointer;
+  touch-action: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  transition: transform 0.1s ease;
+}
+
+.jump-btn:active {
+  transform: translate(2px, 2px);
+  box-shadow: 1px 1px 0 var(--ink);
+}
+
+.jump-icon {
+  font-size: 1.15rem;
+  line-height: 1;
+}
+
+.jump-label {
+  font-size: 0.62rem;
+  font-weight: 900;
+  line-height: 1;
+}
+
+.jump-btn .skill-key {
+  font-size: 0.56rem;
+  padding: 1px 4px;
+  top: -8px;
+  left: 50%;
+  transform: translateX(-50%);
+  white-space: nowrap;
 }
 
 .skill-btn {
@@ -956,6 +1041,18 @@ body {
 .skill-btn.is-ult-ready,
 .skill-ult {
   background: #fff5d6;
+}
+
+.skill-btn.is-active-toggle {
+  background: #fff0d1;
+  border-color: var(--kai);
+  box-shadow: 0 0 0 3px rgba(234, 91, 43, 0.35), var(--shadow-comic);
+  animation: togglePulse 1.1s ease-in-out infinite;
+}
+
+@keyframes togglePulse {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.045); }
 }
 
 .skill-btn.on-cooldown {
@@ -1396,10 +1493,45 @@ body {
     font-size: 0.9rem;
   }
 
-  .skill-btn {
-    width: 60px;
-    height: 60px;
+  .right-action-cluster {
+    width: 252px;
+    height: 205px;
+  }
+
+  .right-action-cluster .fire-btn {
+    right: 22px;
+    bottom: 16px;
+    width: 78px;
+    height: 78px;
     touch-action: none;
+  }
+
+  .right-action-cluster .skill-btn {
+    width: 58px;
+    height: 56px;
+    touch-action: none;
+  }
+
+  .right-action-cluster .skill-btn[data-fan-slot="bottom"] {
+    right: 114px;
+    bottom: 16px;
+  }
+
+  .right-action-cluster .skill-btn[data-fan-slot="middle"] {
+    right: 98px;
+    bottom: 84px;
+  }
+
+  .right-action-cluster .skill-btn[data-fan-slot="top"] {
+    right: 32px;
+    bottom: 112px;
+  }
+
+  .jump-btn {
+    right: 184px;
+    bottom: 16px;
+    width: 48px;
+    height: 48px;
   }
 
   .skill-icon {
@@ -1407,13 +1539,7 @@ body {
   }
 
   .skill-name {
-    font-size: 0.6rem;
-  }
-
-  .fire-btn {
-    width: 74px;
-    height: 74px;
-    touch-action: none;
+    font-size: 0.58rem;
   }
 
   .aim-tip {
@@ -1804,7 +1930,7 @@ body {
 
   #smoke-overlay,
   #shield-overlay,
-  #catch-overlay,
+  #silence-overlay,
   #cradle-overlay {
     padding-top: max(48px, calc(env(safe-area-inset-top) + 42px));
   }

@@ -8,7 +8,7 @@
  *  - LB / L1 (btn 4) or X (btn 2) : Skill 1 (Q)
  *  - RB / R1 (btn 5) or B (btn 1) : Skill 2 (E)
  *  - LT (btn 6) or Y (btn 3)      : Ultimate (F)
- *  - A / Cross (btn 0)            : Start play on menu; Skill 1 (e.g. Dog Pounce) in-game
+ *  - A / Cross (btn 0)            : Start play on menu; Jump in-game
  *  - D-Pad (btn 12/15/13/14)      : Quick switch character 1/2/3/4 (Kai / Chalky / Bang / Dog)
  *  - R3 (btn 11) / Back (btn 8)   : Recenter camera (R)
  *  - Start / Menu (btn 9)         : Start play from menu / Return to menu while playing
@@ -193,8 +193,11 @@ export class GamepadController {
         this.cb.onPrimaryRelease?.();
       }
 
-      if ((skill1Now && !this._prev.skill1) || (confirmNow && !this._prev.confirm)) {
+      if (skill1Now && !this._prev.skill1) {
         this.cb.onSkill?.('skill1');
+      }
+      if (confirmNow && !this._prev.confirm) {
+        this.cb.onJump?.();
       }
       if (skill2Now && !this._prev.skill2) {
         this.cb.onSkill?.('skill2');

@@ -4,13 +4,13 @@ import { buildCharacterModel, poseCharacter, setCharacterFlash, setCharacterTagg
 const THROW_DURATION = 0.6;
 
 // 標靶角色會隨機使用與玩家完全相同的普攻與技能（不含絕招），頻率偏低。
-// 防禦類技能（翻花繩 3.2s／空氣盾 4.5s／張嘴接住 3.5s）期間，玩家攻擊會觸發對應反彈／彈開／接住；
+// 防禦類技能（翻花繩 3.2s／空氣盾 4.5s）期間，玩家攻擊會觸發對應反彈／彈開；
 // 小粉的粉筆結界則直接透過 WeaponSystem 生成真實的 3m×2.2m 固定結界（5 秒）。
 const ENEMY_MOVESETS = {
   kai: [
     { id: 'primary', w: 5, dur: 0.6 },
-    { id: 'fan', w: 2, dur: 0.85, cd: 14 }, // 木尺五連發（5 發彩虹橡皮筋、各彈射 1 次）
-    { id: 'cradle', w: 2, dur: 3.2, cd: 16 }, // 翻花繩反彈（3.2 秒，實際反彈投射物）
+    { id: 'fan', w: 2, dur: 0.55, cd: 14 }, // 五指齊射（一口氣射出 5 發微散射彩虹橡皮筋）
+    { id: 'cradle', w: 2, dur: 3.2, cd: 16 }, // 翻花繩反彈（3.2 秒，僅防禦正面）
   ],
   chalky: [
     { id: 'primary', w: 5, dur: 0.6 },
@@ -25,14 +25,13 @@ const ENEMY_MOVESETS = {
   dog: [
     { id: 'primary', w: 4, dur: 0.55, maxDist: 3.2 }, // 近戰口水舔（與玩家相同近距範圍）
     { id: 'pounce', w: 3, dur: 1.2, cd: 12, minDist: 2.2, maxDist: 14 }, // 飛身撲擊（含真實落地衝擊波）
-    { id: 'catch', w: 2, dur: 3.5, cd: 16 }, // 張嘴接住（3.5 秒，含真實接招爆發特效）
+    { id: 'tailwhip', w: 2, dur: 0.6, cd: 14, maxDist: 3.4 }, // 搖尾巴（較長近戰，掃中短暫封鎖技能與攻擊）
   ],
 };
-const GUARD_IDS = { cradle: 'cradle', shield: 'shield', catch: 'catch' };
+const GUARD_IDS = { cradle: 'cradle', shield: 'shield' };
 const GUARD_TEXT = {
   cradle: '翻花繩反彈！',
   shield: '我有防護罩！',
-  catch: '一口接住！無效！',
 };
 
 function createGuardVisual(kind, model) {
@@ -55,13 +54,6 @@ function createGuardVisual(kind, model) {
     );
     g.add(bubble);
     g.position.set(0, model.centerY, 0);
-  } else if (kind === 'dog') {
-    const ring = new THREE.Mesh(
-      new THREE.SphereGeometry(0.6, 14, 10),
-      new THREE.MeshBasicMaterial({ color: 0xffd166, transparent: true, opacity: 0.26, depthWrite: false })
-    );
-    g.add(ring);
-    g.position.set(0, 0.55, 0.45);
   }
   g.visible = false;
   return g;
@@ -241,6 +233,16 @@ export class TargetManager {
       const guardMesh = createGuardVisual(style.kind, model);
       pivot.add(guardMesh);
 
+      // Silence / skill-lock status ring (shown when hit by Dog's Tail Whip)
+      const silenceMesh = new THREE.Mesh(
+        new THREE.TorusGeometry(0.42, 0.045, 8, 20),
+        new THREE.MeshBasicMaterial({ color: 0xc084fc, transparent: true, opacity: 0.92 })
+      );
+      silenceMesh.rotation.x = Math.PI / 2;
+      silenceMesh.position.set(0, model.height + 0.56, 0);
+      silenceMesh.visible = false;
+      pivot.add(silenceMesh);
+
       this.scene.add(pivot);
 
       const targetObj = {
@@ -265,10 +267,12 @@ export class TargetManager {
         swayClock: idx * 1.7,
         walkAmt: 0,
         action: null,
-        skillCd: { fan: 0, cradle: 0, eraser: 0, barrier: 0, rapid: 0, shield: 0, pounce: 0, catch: 0 },
+        skillCd: { fan: 0, cradle: 0, eraser: 0, barrier: 0, rapid: 0, shield: 0, pounce: 0, tailwhip: 0 },
         guardTimer: 0,
         guardKind: null,
         guardMesh,
+        silenceTimer: 0,
+        silenceMesh,
         lastGuardMsgAt: -9,
         offX: 0,
         offZ: 0,
@@ -375,14 +379,28 @@ export class TargetManager {
   applyHit(target, amount, options = {}) {
     if (target.downTimer > 0) return { hit: false, taggedOut: false };
 
-    // 標靶角色正在使用防禦技能：翻花繩／粉筆結界／空氣盾／接招 → 攻擊無效
+    // 標靶角色正在使用防禦技能：翻花繩（僅正面）／空氣盾 → 攻擊無效
     if (target.guardTimer > 0) {
-      const now = performance.now() / 1000;
-      if (this.onGuardBlock && now - target.lastGuardMsgAt > 0.35) {
-        target.lastGuardMsgAt = now;
-        this.onGuardBlock(target, this.getWorldCenter(target), GUARD_TEXT[target.guardKind]);
+      let blocks = true;
+      if (target.guardKind === 'cradle' && options.attackerPos) {
+        const fx = Math.sin(target.pivot.rotation.y);
+        const fz = Math.cos(target.pivot.rotation.y);
+        const ax = options.attackerPos.x - target.pivot.position.x;
+        const az = options.attackerPos.z - target.pivot.position.z;
+        const len = Math.hypot(ax, az);
+        if (len > 1e-4) {
+          const dot = (ax * fx + az * fz) / len;
+          if (dot <= 0.25) blocks = false;
+        }
       }
-      return { hit: false, taggedOut: false, guarded: true, guardKind: target.guardKind };
+      if (blocks) {
+        const now = performance.now() / 1000;
+        if (this.onGuardBlock && now - target.lastGuardMsgAt > 0.35) {
+          target.lastGuardMsgAt = now;
+          this.onGuardBlock(target, this.getWorldCenter(target), GUARD_TEXT[target.guardKind]);
+        }
+        return { hit: false, taggedOut: false, guarded: true, guardKind: target.guardKind };
+      }
     }
 
     const bonus = target.markTimer > 0 ? 1.25 : 1;
@@ -392,6 +410,14 @@ export class TargetManager {
 
     if (options.markDuration) {
       this.markTarget(target, options.markDuration);
+    }
+
+    if (options.silenceDuration > 0 && target.kind === 'character') {
+      target.silenceTimer = Math.max(target.silenceTimer, options.silenceDuration);
+      target.action = null;
+      target.guardKind = null;
+      target.guardTimer = 0;
+      if (target.guardMesh) target.guardMesh.visible = false;
     }
 
     if (target.kind === 'character') {
@@ -443,7 +469,10 @@ export class TargetManager {
         ws.fireEnemyDogPrimary(origin, fwd, playerPos);
       }
     } else if (id === 'fan') {
-      ws.fireEnemyKaiRulerBand(origin, playerPos, t.id, shotIndex);
+      ws.fireEnemyKaiSkill1(origin, playerPos, t.id);
+    } else if (id === 'tailwhip') {
+      const fwd = new THREE.Vector3(Math.sin(t.pivot.rotation.y), 0, Math.cos(t.pivot.rotation.y)).normalize();
+      ws.fireEnemyDogTailWhip(origin, fwd, playerPos);
     } else if (id === 'eraser') {
       ws.castEnemyChalkySkill1(origin, playerPos, t.id, t.pivot.position);
     } else if (id === 'barrier') {
@@ -462,17 +491,10 @@ export class TargetManager {
   /** 推進一個進行中的角色動作；回傳是否正在「撲擊衝刺」。 */
   _runAction(t, a, dt, playerPos) {
     let dashing = false;
-    if (a.id === 'primary' || a.id === 'eraser' || a.id === 'barrier') {
+    if (a.id === 'primary' || a.id === 'eraser' || a.id === 'barrier' || a.id === 'fan' || a.id === 'tailwhip') {
       if (!a.fired && a.t >= a.dur * 0.65) {
         a.fired = true;
         this._fireAction(t, a.id, playerPos);
-      }
-    } else if (a.id === 'fan') {
-      // Exact same 5-band staggered 75ms wooden ruler burst as player Kai!
-      const due = a.t < 0.3 ? 0 : Math.min(5, Math.floor((a.t - 0.3) / 0.075) + 1);
-      while (a.shots < due) {
-        this._fireAction(t, 'fan', playerPos, a.shots);
-        a.shots++;
       }
     } else if (a.id === 'rapid') {
       // Exact 3.2s dual finger-gun rapid fire (fair readable cadence ~4.5 shots/sec for enemy)
@@ -598,10 +620,22 @@ export class TargetManager {
         const m = t.model;
         const isDown = t.downTimer > 0;
 
+        if (t.silenceTimer > 0) {
+          t.silenceTimer = Math.max(0, t.silenceTimer - dt);
+        }
+        if (t.silenceMesh) {
+          t.silenceMesh.visible = t.silenceTimer > 0 && !isDown;
+          if (t.silenceMesh.visible) {
+            t.silenceMesh.rotation.z = elapsed * 5.0;
+          }
+        }
+
         let dashing = false;
         if (isDown) {
           t.downTimer -= dt;
           t.action = null;
+          t.silenceTimer = 0;
+          if (t.silenceMesh) t.silenceMesh.visible = false;
           t.offX *= Math.exp(-dt * 4);
           t.offZ *= Math.exp(-dt * 4);
           t.jumpY = 0;
@@ -632,7 +666,9 @@ export class TargetManager {
           }
 
           let walkTarget = Math.min(1, vx / 0.7);
-          if (t.action) {
+          if (t.silenceTimer > 0) {
+            t.action = null;
+          } else if (t.action) {
             walkTarget = 0;
             t.action.t += dt;
             dashing = this._runAction(t, t.action, dt, playerPos);
@@ -671,7 +707,7 @@ export class TargetManager {
         // 各種動作的姿勢參數
         let throwP = -1;
         if (act) {
-          if (act.id === 'primary' || act.id === 'fan' || act.id === 'eraser') {
+          if (act.id === 'primary' || act.id === 'fan' || act.id === 'eraser' || act.id === 'tailwhip') {
             throwP = Math.min(1, act.t / act.dur);
           } else if (act.id === 'rapid' && act.t > 0.15 && act.t < act.dur - 0.05) {
             throwP = ((act.t - 0.15) % 0.27) / 0.27;

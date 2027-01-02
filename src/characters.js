@@ -7,35 +7,35 @@ export const CHARACTERS = {
     color: '#ea5b2b',
     accentHex: 0xea5b2b,
     passiveName: '橡皮筋張力（蓄力增分）',
-    passiveDesc: '長按蓄力提升射速、傷害與命中得分；每發皆維持軌跡真實彈射，拉過頭會彈回自己大拇指！',
+    passiveDesc: '雙手拉開蓄力提升射速、傷害與命中得分；每彈射一次傷害與得分減半（拉滿 30 秒才會彈到自己彩蛋！）。',
     fireLabel: '蓄力彈射',
     fireIcon: '🎯',
     skills: {
       primary: {
         name: '蓄力彈射',
         comic: '啪！',
-        desc: '蓄力越高得分越高（滿蓄 100 傷），每發皆可真實彈射。',
+        desc: '雙手拉開蓄力越高得分越高（滿蓄 100 傷），每彈射一次傷害與得分減半。',
         cooldown: 0.28,
       },
       skill1: {
-        name: '木尺五連發',
-        icon: '📏',
+        name: '五指齊射',
+        icon: '🖐️',
         comic: '啪啪啪啪啪！',
-        desc: '30 公分木尺套上 5 條橡皮筋扇形齊射（各可彈射 1 次）。',
+        desc: '張開手掌向前一次射出五指上的 5 條橡皮筋（輕微散射）。',
         cooldown: 6,
       },
       skill2: {
         name: '翻花繩反彈',
         icon: '🪢',
         comic: '翻花繩展開！反彈！',
-        desc: '雙手張開橡皮筋翻花繩（3.2 秒），反彈對手射擊！',
-        cooldown: 8.5,
+        desc: '防禦面朝方向並向面朝方向反彈，持續展開至再次按下或出招解除，解除後進入 2 秒冷卻。',
+        cooldown: 2,
       },
       ult: {
         name: '橡皮筋大球',
         icon: '🌈',
         comic: '咚！超級彈力！',
-        desc: '拋出彩虹橡皮筋大球，在教室狂彈 5 次震飛靶子。',
+        desc: '拋出彩虹大球，彈跳不造成傷害，第 2 次彈跳後短暫引爆造成距離越近傷害越高的範圍濺射！',
         cooldown: 14,
       },
     },
@@ -126,11 +126,11 @@ export const CHARACTERS = {
     id: 'dog',
     name: '校狗小黃',
     title: '三年二班榮譽校狗',
-    role: '全向飛撲 × 接招狂舔',
+    role: '全向飛撲 × 搖尾封技',
     color: '#d9822b',
     accentHex: 0xd9822b,
     passiveName: '好動搖尾巴（360° 飛撲充能）',
-    passiveDesc: '支援 WASD／方向盤控制 360° 走位與飛身撲擊方向；撲擊最多存 3 次，撲中返還 1 次！',
+    passiveDesc: '支援 360° 走位與飛身撲擊（最多存 3 次、冷卻短，撲擊中不可疊加施放）。',
     fireLabel: '狂熱舔舔',
     fireIcon: '👅',
     skills: {
@@ -144,22 +144,22 @@ export const CHARACTERS = {
         name: '全向飛撲',
         icon: '🐾',
         comic: '飛身撲擊！汪！',
-        desc: '朝移動方向 360° 飛撲（存 3 次），撲中返還 1 次。',
-        cooldown: 3.2,
+        desc: '朝移動方向 360° 飛撲（存 3 次、施放中不可疊加，充能更快）。',
+        cooldown: 1.8,
         maxCharges: 3,
       },
       skill2: {
-        name: '張嘴接住！',
-        icon: '🥏',
-        comic: '一口接住！無效！',
-        desc: '3.5 秒攔截姿態，接住對手射擊使其完全失效！',
-        cooldown: 8.5,
+        name: '搖尾巴',
+        icon: '🐕',
+        comic: '啪噠！暈了吧！',
+        desc: '轉身甩動後半身尾巴橫掃（3.1m），命中短暫封鎖目標攻擊與技能（3 秒）！',
+        cooldown: 7.5,
       },
       ult: {
         name: '暴風撒嬌',
-        icon: '💛',
-        comic: '汪汪汪！全場撒嬌！',
-        desc: '5.5 秒狗狗 Zoomies 大暴衝，補滿 3 次飛撲並自動狂舔身旁目標！',
+        icon: '🌪️',
+        comic: '汪汪汪！暴風撒嬌！',
+        desc: '切換俯瞰視角！小黃化作風暴在圓形範圍四處亂竄，實體模型撞擊造成傷害（會被障礙物與防禦技擋住，期間亦會受傷）。',
         cooldown: 15,
       },
     },
@@ -268,11 +268,11 @@ export function getDossierTabHtml(tab) {
 
           <!-- Dog -> Bang -->
           <path d="M421 126 L421 58" stroke="#22262c" stroke-width="2.2" marker-end="url(#arr)"/>
-          <text x="472" y="96" text-anchor="middle" font-size="10.5" font-weight="700" fill="#d9822b">接招＋全向貼臉</text>
+          <text x="472" y="96" text-anchor="middle" font-size="10.5" font-weight="700" fill="#d9822b">飛撲＋搖尾封技</text>
 
           <!-- Chalky <-> Dog -->
           <path d="M178 148 L340 148" stroke="#22262c" stroke-width="2.2" marker-end="url(#arr)"/>
-          <text x="260" y="184" text-anchor="middle" font-size="11" font-weight="700" fill="#2d8a75">粉筆結界限走位 ／ 張嘴接住板擦</text>
+          <text x="260" y="184" text-anchor="middle" font-size="11" font-weight="700" fill="#2d8a75">粉筆結界限走位 ／ 搖尾巴封鎖放招</text>
         </svg>
       </div>
     `;
@@ -285,10 +285,10 @@ export function getDossierTabHtml(tab) {
         視角控制全面採用<strong>標準第一人稱射擊遊戲（FPS）規格</strong>：滑鼠與觸控拖曳維持即時 1:1 零平滑手感，<strong>僅陀螺儀套用平滑</strong>以濾除手持微震，並保留完整上下 <strong>±89° 全視角</strong>（向下俯視不受限）：
       </p>
       <ul class="dossier-skill-list">
-        <li><strong>電腦標準 FPS 鎖定滑鼠瞄準：</strong>點擊教室畫面即可進入 Pointer Lock 滑鼠視角（左鍵射擊／蓄力、按 <code>ESC</code> 釋放游標），未鎖定時亦可直接拖曳 1:1 轉動視角。</li>
+        <li><strong>電腦標準 FPS 鎖定滑鼠瞄準：</strong>點擊教室畫面即可進入 Pointer Lock 滑鼠視角（左鍵射擊／蓄力、<code>Space</code> 跳躍、按 <code>ESC</code> 釋放游標），未鎖定時亦可直接拖曳 1:1 轉動視角。</li>
         <li><strong>手機 Player-Space 陀螺儀：</strong>自動偵測 iOS 13+ 權限與 Android 原生感測器，採用無延遲增量四元數轉換，360° 旋轉與向下俯看皆流暢不跳動；按「🎯 校準」或 <code>R</code> 立即回正。</li>
-        <li><strong>全角色 360° 自由移動：</strong>四位角色皆能透過 <code>WASD</code>／方向鍵或左下角觸控方向盤在大教室穿梭（小粉可走進自己煙霧觸發輸一半、小黃可搭配 <code>Q / Shift</code> 3 層全向飛撲！）。</li>
-        <li><strong>複數按鍵與多點觸控同步：</strong>採用實體鍵位 <code>KeyboardEvent.code</code> 與獨立 <code>pointerId</code> 追蹤，支援邊按住移動鍵、邊蓄力開火、同時按 <code>Q / E / F</code> 放招不互鎖，且不受中文輸入法干擾。</li>
+        <li><strong>全角色 360° 自由移動與跳躍：</strong>四位角色皆能透過 <code>WASD</code>／方向鍵或左下角觸控方向盤穿梭、按 <code>Space</code> 或跳躍鍵起跳（右側射擊鍵旁預留滑動瞄準空間，技能以扇形排列在射擊鍵左上方）。</li>
+        <li><strong>複數按鍵與多點觸控同步：</strong>採用實體鍵位 <code>KeyboardEvent.code</code> 與獨立 <code>pointerId</code> 追蹤，支援邊按住移動鍵、邊蓄力開火滑動瞄準、同時按 <code>Q / E / F</code> 放招與跳躍，且不受中文輸入法干擾。</li>
       </ul>
     `;
   }

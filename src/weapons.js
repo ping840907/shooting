@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { sound } from './audio.js';
+import { buildCharacterModel, poseCharacter } from './models.js';
 
 const CHALK_COLORS = [0xffffff, 0xffe066, 0xff9aa2, 0x8ce0ff];
 const RAINBOW_COLORS = [0xff595e, 0xffca3a, 0x8ac926, 0x1982c4, 0xff924c];
@@ -175,7 +176,7 @@ export class WeaponSystem {
     this.targets = targetManager;
     this.viewmodels = viewmodels;
     this.aim = aimController;
-    this.cb = callbacks; // { onScore, onComicPop, onHitmarker, onSmokeDepth, onShieldChange, onCatchChange, onCradleChange }
+    this.cb = callbacks; // { onScore, onComicPop, onHitmarker, onSmokeDepth, onShieldChange, onDogStormEnd, onCradleChange }
 
     this.projectiles = [];
     this.smokeClouds = [];
@@ -188,10 +189,26 @@ export class WeaponSystem {
     this.rapidTickTimer = 0;
     this.rapidSide = 'right';
     this.shieldTimer = 0;
-    this.kaiCradleTimer = 0;
+    this.kaiCradleActive = false;
     this.kaiRulerBurstTimer = 0;
-    this.kaiRulerBurstTimeouts = [];
     this.kaiUltLockTimer = 0;
+
+    // Overhead 3D full-body School Dog Storm Ultimate state
+    this.dogStorm = {
+      active: false,
+      timer: 0,
+      center: new THREE.Vector3(),
+      radius: 4.5,
+      pos: new THREE.Vector3(),
+      vel: new THREE.Vector3(),
+      yaw: 0,
+      model: null,
+      ringMesh: null,
+      swirlMesh: null,
+      steerTimer: 0,
+      targetPt: new THREE.Vector3(),
+      hitCooldowns: new Map(),
+    };
 
     this.raycaster = new THREE.Raycaster();
   }
@@ -270,7 +287,7 @@ export class WeaponSystem {
     return false;
   }
 
-  _registerTargetHit(target, damage, worldPos, comicWord, comicColor, markDuration = 0, scoreOpts = {}) {
+  _registerTargetHit(target, damage, worldPos, comicWord, comicColor, markDuration = 0, scoreOpts = {}, attackerPos = null) {
     // Only trigger Chalky's deny-half passive inside smoke clouds created by THAT specific Chalky
     const denyHalf = Boolean(target.isChalkyTarget && this.isPointInSmoke(worldPos, target.id));
     const res = this.targets.applyHit(target, damage, {
@@ -278,6 +295,8 @@ export class WeaponSystem {
       denyHalf,
       hitScore: scoreOpts.hitScore,
       tagOutBonus: scoreOpts.tagOutBonus,
+      silenceDuration: scoreOpts.silenceDuration,
+      attackerPos: attackerPos || this.camera.position,
     });
     if (!res.hit) {
       if (res.guarded) {
@@ -287,9 +306,6 @@ export class WeaponSystem {
             target.lastReflectAt = now;
             this._spawnEnemyReflectedShot(target, worldPos);
           }
-        } else if (res.guardKind === 'catch') {
-          sound.playDogCatchChomp();
-          this.spawnCatchBurst(worldPos);
         } else if (res.guardKind === 'shield') {
           sound.playShieldBounce();
           this._spawnImpactParticles(worldPos, 0x5cc8ff, 8, 3.0, 0.36);
@@ -408,93 +424,103 @@ export class WeaponSystem {
   }
 
   castKaiSkill1() {
-    // 5-band wooden ruler burst! (each can ricochet once)
-    this.kaiRulerBurstTimer = 0.45;
-    this.viewmodels.triggerRulerBurst();
+    // Open-palm 5-finger simultaneous burst with slight spread (each can ricochet once)
+    this.kaiRulerBurstTimer = 0.35;
+    this.viewmodels.triggerFiveFingerBurst();
+    sound.playRubberSnap(0.65);
+    this.viewmodels.triggerFireRecoil(0.14);
+    this.aim.addRecoil(0.025, 0);
+
     const baseDir = this._getAimDir();
     const rightAxis = new THREE.Vector3(1, 0, 0).applyQuaternion(this.camera.quaternion);
     const upAxis = new THREE.Vector3(0, 1, 0).applyQuaternion(this.camera.quaternion);
+    const start = this.viewmodels.getMuzzleWorldPos(this.camera);
 
-    const offsets = [-0.11, -0.055, 0, 0.055, 0.11];
-    offsets.forEach((spread, idx) => {
-      const tid = setTimeout(() => {
-        sound.playRubberSnap(0.45);
-        this.viewmodels.triggerFireRecoil(0.08);
-        this.aim.addRecoil(0.015, (Math.random() - 0.5) * 0.012);
+    const spreads = [
+      [-0.075, 0.018],
+      [-0.038, -0.018],
+      [0, 0.022],
+      [0.038, -0.018],
+      [0.075, 0.018],
+    ];
+    spreads.forEach(([sx, sy], idx) => {
+      const dir = baseDir
+        .clone()
+        .addScaledVector(rightAxis, sx + (Math.random() - 0.5) * 0.012)
+        .addScaledVector(upAxis, sy + (Math.random() - 0.5) * 0.012)
+        .normalize();
 
-        const start = this.viewmodels.getMuzzleWorldPos(this.camera);
-        const dir = baseDir
-          .clone()
-          .addScaledVector(rightAxis, spread)
-          .addScaledVector(upAxis, (Math.random() - 0.5) * 0.035)
-          .normalize();
-
-        this._spawnRubberBand({
-          start,
-          vel: dir.multiplyScalar(25),
-          charge: 0.4,
-          team: 'player',
-          ownerId: 'player-kai',
-          colorHex: RAINBOW_COLORS[idx % RAINBOW_COLORS.length],
-          radius: 0.058,
-          tube: 0.015,
-          scale: [1, 1, 1],
-          gravity: 4.5,
-          damage: 24,
-          hitScore: 14,
-          tagOutBonus: 0,
-          showPoints: false,
-          bouncesLeft: 1,
-          restitution: 0.82,
-          quietBounce: true,
-          life: 2.6,
-          comic: '啪！',
-          color: '#ffb703',
-        });
-      }, idx * 75);
-      this.kaiRulerBurstTimeouts.push(tid);
+      this._spawnRubberBand({
+        start: start.clone().addScaledVector(rightAxis, sx * 0.9),
+        vel: dir.multiplyScalar(25),
+        charge: 0.4,
+        team: 'player',
+        ownerId: 'player-kai',
+        colorHex: RAINBOW_COLORS[idx % RAINBOW_COLORS.length],
+        radius: 0.058,
+        tube: 0.015,
+        scale: [1, 1, 1],
+        gravity: 4.5,
+        damage: 24,
+        hitScore: 14,
+        tagOutBonus: 0,
+        showPoints: false,
+        bouncesLeft: 1,
+        restitution: 0.82,
+        quietBounce: true,
+        life: 2.6,
+        comic: '啪！',
+        color: '#ffb703',
+      });
     });
 
     const popPos = this.camera.position.clone().addScaledVector(baseDir, 2.8);
-    this.cb.onComicPop('啪啪啪啪啪！', popPos, '#ff924c', 1.15);
+    this.cb.onComicPop('五指齊射！啪啪啪啪啪！', popPos, '#ff924c', 1.15);
   }
 
   castKaiSkill2() {
-    // Cat's Cradle Reflect: stretch a rubber-band web between both hands (3.2s)
+    // Sustained directional Cat's Cradle Reflect: stays active until manually toggled off or another action fires
     sound.playCradleOpen();
-    this.kaiCradleTimer = 3.2;
+    this.kaiCradleActive = true;
     this.viewmodels.setKaiCradleVisual(true);
     if (this.cb.onCradleChange) this.cb.onCradleChange(true);
 
-    // Prompt a nearby cardboard target to toss a mock shot so solo players can reflect right away!
+    // Prompt a nearby classmate target to toss a shot so solo players can reflect right away!
     this.targets.triggerPromptShot(this.camera.position);
 
     const popPos = this.camera.position.clone().addScaledVector(this._getAimDir(), 2.3);
-    this.cb.onComicPop('翻花繩展開！反彈準備！', popPos, '#ffd166', 1.2);
+    this.cb.onComicPop('翻花繩展開！正面反彈！', popPos, '#ffd166', 1.2);
   }
 
   cancelKaiCradle() {
-    if (this.kaiCradleTimer > 0) {
-      this.kaiCradleTimer = 0;
+    if (this.kaiCradleActive) {
+      this.kaiCradleActive = false;
       this.viewmodels.setKaiCradleVisual(false);
       if (this.cb.onCradleChange) this.cb.onCradleChange(false);
+      return true;
     }
+    return false;
   }
 
   cancelKaiSkills() {
     this.cancelKaiCradle();
     this.kaiRulerBurstTimer = 0;
     this.kaiUltLockTimer = 0;
-    this.kaiRulerBurstTimeouts.forEach((tid) => clearTimeout(tid));
-    this.kaiRulerBurstTimeouts.length = 0;
   }
 
   isKaiCradleActive() {
-    return (this.kaiCradleTimer || 0) > 0;
+    return Boolean(this.kaiCradleActive);
+  }
+
+  isPointInKaiCradleFront(worldPos) {
+    if (!this.kaiCradleActive || !worldPos) return false;
+    const toAttacker = worldPos.clone().sub(this.camera.position);
+    if (toAttacker.lengthSq() < 1e-6) return true;
+    return toAttacker.normalize().dot(this._getAimDir()) > 0.25;
   }
 
   isKaiSkillBusy() {
-    return (this.kaiRulerBurstTimer || 0) > 0 || (this.kaiCradleTimer || 0) > 0 || (this.kaiUltLockTimer || 0) > 0;
+    return (this.kaiRulerBurstTimer || 0) > 0 || (this.kaiUltLockTimer || 0) > 0;
   }
 
   spawnReflectedShot(startPos, shotLabel = '紙團') {
@@ -570,10 +596,13 @@ export class WeaponSystem {
       pos: start.clone(),
       vel,
       gravity: 13.5,
-      damage: 75,
-      bouncesLeft: 5,
-      life: 5.5,
-      comic: '咚！超級彈力！',
+      damage: 0,
+      bouncesLeft: 99,
+      bounceCount: 0,
+      fuseTimer: -1,
+      restitution: 0.84,
+      life: 7.0,
+      comic: '咚！橡皮筋大球！',
       color: '#ffca3a',
     });
 
@@ -1080,47 +1109,64 @@ export class WeaponSystem {
     return { hitAny };
   }
 
-  castDogCatch() {
-    // 3.5s active Mouth Catch stance: intercepts & completely nullifies incoming shots!
-    sound.playDogCatchReady();
-    this.dogCatchTimer = 3.5;
-    this.viewmodels.setDogCatchVisual(true);
-    if (this.cb.onCatchChange) this.cb.onCatchChange(true);
+  castDogTailWhip() {
+    // Swing U-shaped hindquarters & bushy tail at bottom-right; silences targets hit for 3.0s
+    sound.playDogPounceLaunch();
+    this.viewmodels.triggerDogTailWhip(0.52);
+    this.aim.addRecoil(0.015, 0.025);
 
-    // Prompt a nearby cardboard target to toss a mock shot so solo testers can catch right away!
-    this.targets.triggerPromptShot(this.camera.position);
+    const origin = this.camera.position.clone();
+    const dir = this._getAimDir();
+    const arcCenter = origin.clone().addScaledVector(dir, 1.35);
+    arcCenter.y -= 0.16;
 
-    const popPos = this.camera.position.clone().addScaledVector(this._getAimDir(), 2.2);
-    this.cb.onComicPop('張嘴接住！來吧！', popPos, '#ffd166', 1.2);
-  }
+    this._spawnRingWave(arcCenter, 0xffd166, 2.2, 0.36);
+    this._spawnImpactParticles(arcCenter, 0xf2b450, 9, 2.8, 0.38);
+    this._spawnImpactParticles(arcCenter, 0xf28496, 6, 2.2, 0.34);
 
-  cancelDogCatch() {
-    if (this.dogCatchTimer > 0) {
-      this.dogCatchTimer = 0;
-      this.viewmodels.setDogCatchVisual(false);
-      if (this.cb.onCatchChange) this.cb.onCatchChange(false);
+    let hitAny = false;
+    let blockedByBarrier = false;
+    for (const t of this.targets.targets) {
+      if (t.downTimer > 0) continue;
+      const tPos = this.targets.getWorldCenter(t);
+      const toTarget = tPos.clone().sub(origin);
+      const dist = toTarget.length();
+      const dot = toTarget.normalize().dot(dir);
+
+      if ((dist < 3.1 && dot > 0.2) || dist < 1.7) {
+        if (this.chalkBarriers.length > 0 && this.checkBarrierHitSegment(origin, tPos, '搖尾巴', 'player-dog')) {
+          blockedByBarrier = true;
+          continue;
+        }
+        this._registerTargetHit(
+          t,
+          28,
+          tPos,
+          '啪噠！封技 3 秒！',
+          '#ff9aa2',
+          0,
+          { silenceDuration: 3.0 }
+        );
+        this._spawnImpactParticles(tPos, 0xff9ec4, 10, 3.0, 0.48);
+        hitAny = true;
+      }
     }
-  }
 
-  isDogCatchActive() {
-    return (this.dogCatchTimer || 0) > 0;
-  }
-
-  spawnCatchBurst(pos) {
-    this._spawnImpactParticles(pos, 0xffd166, 12, 3.4, 0.45);
-    this._spawnImpactParticles(pos, 0xf28496, 6, 2.6, 0.4);
-    this._spawnRingWave(pos, 0xffd166, 1.8, 0.32);
+    if (!hitAny && !blockedByBarrier) {
+      this.cb.onComicPop('甩尾！啪噠！', arcCenter.clone().addScaledVector(dir, 0.5), '#ffd166', 1.0);
+    }
+    return { hitAny };
   }
 
   triggerDogPounceLand(landPos) {
     sound.playDogPounceLand();
-    this.aim.addShake(0.042);
+    this.aim.addShake(0.036);
     this._spawnRingWave(landPos, 0xea9a2b, 2.4, 0.44);
     this._spawnRingWave(landPos, 0xf28496, 1.75, 0.35);
     this._spawnImpactParticles(landPos.clone().add(new THREE.Vector3(0, 0.25, 0)), 0xffd166, 12, 3.6, 0.5);
 
     let hitCount = 0;
-    const damage = 72;
+    const damage = 40;
     for (const t of this.targets.targets) {
       if (t.downTimer > 0) continue;
       const tPos = this.targets.getWorldCenter(t);
@@ -1137,18 +1183,118 @@ export class WeaponSystem {
     return hitCount;
   }
 
-  castDogUlt() {
-    sound.playDogZoomies();
-    this.zoomiesTimer = 5.5;
-    this.zoomiesTick = 0;
-    this.aim.addShake(0.032);
-    this.viewmodels.triggerDogDash();
-    const popPos = this.camera.position.clone().addScaledVector(this._getAimDir(), 2.5);
-    this.cb.onComicPop('汪汪汪！暴風撒嬌！', popPos, '#ffd166', 1.32);
+  _pickDogStormTarget(storm) {
+    const candidates = this.targets.targets.filter((t) => {
+      if (t.downTimer > 0 || t.kind !== 'character') return false;
+      const p = this.targets.getWorldCenter(t);
+      return Math.hypot(p.x - storm.center.x, p.z - storm.center.z) <= storm.radius - 0.35;
+    });
+    if (candidates.length > 0 && Math.random() < 0.7) {
+      const pick = candidates[Math.floor(Math.random() * candidates.length)];
+      const p = this.targets.getWorldCenter(pick);
+      storm.targetPt.set(p.x, 0, p.z);
+      return;
+    }
+    const ang = Math.random() * Math.PI * 2;
+    const rad = Math.sqrt(Math.random()) * (storm.radius - 0.6);
+    storm.targetPt.set(storm.center.x + Math.cos(ang) * rad, 0, storm.center.z + Math.sin(ang) * rad);
   }
 
-  isZoomiesActive() {
-    return (this.zoomiesTimer || 0) > 0;
+  castDogUlt() {
+    sound.playDogZoomies();
+    const s = this.dogStorm;
+    if (s.active) this.cancelDogStorm(false);
+
+    const { bounds } = this.classroom;
+    const cx = THREE.MathUtils.clamp(this.camera.position.x, bounds.minX + 1.2, bounds.maxX - 1.2);
+    const cz = THREE.MathUtils.clamp(this.camera.position.z, bounds.minZ + 1.5, bounds.maxZ - 1.2);
+
+    s.center.set(cx, 0, cz);
+    s.pos.set(cx, 0, cz);
+    s.radius = 4.5;
+    s.timer = 5.5;
+    s.steerTimer = 0;
+    s.hitCooldowns.clear();
+
+    const dir = this._getAimDir();
+    dir.y = 0;
+    if (dir.lengthSq() < 1e-4) dir.set(0, 0, -1);
+    dir.normalize();
+    s.vel.copy(dir).multiplyScalar(13.5);
+    s.yaw = Math.atan2(s.vel.x, s.vel.z);
+
+    if (!s.model) {
+      s.model = buildCharacterModel('dog', 0);
+      this.scene.add(s.model.root);
+    }
+    s.model.root.visible = true;
+    s.model.root.position.set(cx, 0, cz);
+    s.model.root.rotation.y = s.yaw;
+
+    if (!s.ringMesh) {
+      s.ringMesh = new THREE.Mesh(
+        new THREE.RingGeometry(s.radius - 0.16, s.radius + 0.08, 48),
+        new THREE.MeshBasicMaterial({ color: 0xffd166, transparent: true, opacity: 0.85, side: THREE.DoubleSide })
+      );
+      s.ringMesh.rotation.x = -Math.PI / 2;
+      this.scene.add(s.ringMesh);
+    }
+    s.ringMesh.visible = true;
+    s.ringMesh.position.set(cx, 0.06, cz);
+
+    if (!s.swirlMesh) {
+      const swirlGroup = new THREE.Group();
+      const t1 = new THREE.Mesh(
+        new THREE.TorusGeometry(0.72, 0.06, 8, 24),
+        new THREE.MeshBasicMaterial({ color: 0xffe066, transparent: true, opacity: 0.78 })
+      );
+      t1.rotation.x = Math.PI / 2;
+      t1.position.y = 0.45;
+      const t2 = new THREE.Mesh(
+        new THREE.TorusGeometry(0.95, 0.045, 8, 24),
+        new THREE.MeshBasicMaterial({ color: 0xf28496, transparent: true, opacity: 0.65 })
+      );
+      t2.rotation.x = Math.PI / 2;
+      t2.rotation.y = 0.4;
+      t2.position.y = 0.72;
+      swirlGroup.add(t1, t2);
+      s.swirlMesh = swirlGroup;
+      this.scene.add(swirlGroup);
+    }
+    s.swirlMesh.visible = true;
+    s.swirlMesh.position.set(cx, 0, cz);
+
+    s.active = true;
+    this._pickDogStormTarget(s);
+    this.cb.onComicPop('汪汪汪！暴風撒嬌亂竄！', new THREE.Vector3(cx, 1.4, cz), '#ffd166', 1.32);
+  }
+
+  cancelDogStorm(invokeEnd = true) {
+    const s = this.dogStorm;
+    if (!s.active) return;
+    s.active = false;
+    s.timer = 0;
+    if (s.model) s.model.root.visible = false;
+    if (s.ringMesh) s.ringMesh.visible = false;
+    if (s.swirlMesh) s.swirlMesh.visible = false;
+    if (invokeEnd && this.cb.onDogStormEnd) {
+      this.cb.onDogStormEnd(s.pos.clone());
+    }
+  }
+
+  isDogStormActive() {
+    return Boolean(this.dogStorm.active);
+  }
+
+  getDogStormState() {
+    return this.dogStorm;
+  }
+
+  getPlayerHitPosition() {
+    if (this.dogStorm.active) {
+      return new THREE.Vector3(this.dogStorm.pos.x, 0.52, this.dogStorm.pos.z);
+    }
+    return this.camera.position;
   }
 
   // ==================== CLASSMATE ENEMY SKILLS (EXACT PLAYER PIPELINE) ====================
@@ -1229,26 +1375,44 @@ export class WeaponSystem {
     });
   }
 
-  fireEnemyKaiRulerBand(origin, targetPos, ownerId, idx) {
-    const offsets = [-0.11, -0.055, 0, 0.055, 0.11];
-    const yawOffset = offsets[idx % offsets.length];
-    sound.playRubberSnap(0.45);
-    const vel = this._computeLobVelocity(origin, targetPos, 23, 4.5, 0.18, yawOffset);
-    this._spawnRubberBand({
-      start: origin,
-      vel,
-      charge: 0.4,
-      team: 'enemy',
-      ownerId,
-      colorHex: RAINBOW_COLORS[idx % RAINBOW_COLORS.length],
-      radius: 0.058,
-      tube: 0.015,
-      scale: [1, 1, 1],
-      gravity: 4.5,
-      bouncesLeft: 1,
-      restitution: 0.82,
-      quietBounce: true,
-      life: 2.6,
+  fireEnemyKaiSkill1(origin, targetPos, ownerId) {
+    // Open-palm 5-finger simultaneous burst with slight spread (matching player Kai Skill 1!)
+    sound.playRubberSnap(0.65);
+    const baseVel = this._computeLobVelocity(origin, targetPos, 23, 4.5, 0.14);
+    const baseDir = baseVel.clone().normalize();
+    const speed = baseVel.length();
+    const rightAxis = new THREE.Vector3(-baseDir.z, 0, baseDir.x).normalize();
+    const upAxis = new THREE.Vector3(0, 1, 0);
+
+    const spreads = [
+      [-0.075, 0.018],
+      [-0.038, -0.018],
+      [0, 0.022],
+      [0.038, -0.018],
+      [0.075, 0.018],
+    ];
+    spreads.forEach(([sx, sy], idx) => {
+      const dir = baseDir
+        .clone()
+        .addScaledVector(rightAxis, sx + (Math.random() - 0.5) * 0.012)
+        .addScaledVector(upAxis, sy + (Math.random() - 0.5) * 0.012)
+        .normalize();
+      this._spawnRubberBand({
+        start: origin.clone().addScaledVector(rightAxis, sx * 0.9),
+        vel: dir.multiplyScalar(speed),
+        charge: 0.4,
+        team: 'enemy',
+        ownerId,
+        colorHex: RAINBOW_COLORS[idx % RAINBOW_COLORS.length],
+        radius: 0.058,
+        tube: 0.015,
+        scale: [1, 1, 1],
+        gravity: 4.5,
+        bouncesLeft: 1,
+        restitution: 0.82,
+        quietBounce: true,
+        life: 2.6,
+      });
     });
   }
 
@@ -1304,15 +1468,16 @@ export class WeaponSystem {
     const firstCover = coverHits[0] || null;
     const firstBarrier = barrierHits[0] || null;
 
-    // Check closest approach of ray to player eye position
-    const toPlayer = targetPos.clone().sub(origin);
+    // Check closest approach of ray to player hit position (actual dog model during Storm!)
+    const hitTarget = this.getPlayerHitPosition();
+    const toPlayer = hitTarget.clone().sub(origin);
     const proj = toPlayer.dot(dir);
     let hitPlayerDist = Infinity;
     let closestPt = null;
-    if (proj > 0.2 && proj < distToPlayer + 1.2) {
+    if (proj > 0.2 && proj < origin.distanceTo(hitTarget) + 1.2) {
       closestPt = origin.clone().addScaledVector(dir, proj);
-      const perpDist = closestPt.distanceTo(targetPos);
-      const catchRadius = this.isDogCatchActive() || this.isKaiCradleActive() ? 1.25 : (this.isShieldActive() ? 1.05 : 0.58);
+      const perpDist = closestPt.distanceTo(hitTarget);
+      const catchRadius = this.isKaiCradleActive() ? 1.25 : (this.isShieldActive() ? 1.05 : 0.62);
       if (perpDist <= catchRadius) {
         hitPlayerDist = proj;
       }
@@ -1330,10 +1495,8 @@ export class WeaponSystem {
       endPoint = firstCover.point.clone();
     } else if (hitPlayerDist < Infinity && closestPt) {
       endPoint = closestPt;
-      if (this.isKaiCradleActive()) {
+      if (this.isPointInKaiCradleFront(origin)) {
         this._notifyEnemyHitPlayer('reflected', endPoint.clone(), '手指槍');
-      } else if (this.isDogCatchActive()) {
-        this._notifyEnemyHitPlayer('caught', endPoint.clone(), '手指槍');
       } else if (this.isShieldActive()) {
         this._notifyEnemyHitPlayer('blocked', endPoint.clone(), '手指槍');
       } else {
@@ -1350,30 +1513,62 @@ export class WeaponSystem {
 
   fireEnemyDogPrimary(origin, forwardDir, playerPos) {
     // Same close-range melee lick + pink heart & gold sparkle particles as player School Dog (blocked by Chalk Barrier!)
+    const hitTarget = this.getPlayerHitPosition();
     sound.playDogLick();
     const lickCenter = origin.clone().addScaledVector(forwardDir, 0.65);
     this._spawnImpactParticles(lickCenter, 0xf28496, 8, 2.0, 0.34);
     this._spawnImpactParticles(lickCenter, 0xffe066, 5, 1.8, 0.32);
 
-    const horizDist = Math.hypot(playerPos.x - origin.x, playerPos.z - origin.z);
+    const horizDist = Math.hypot(hitTarget.x - origin.x, hitTarget.z - origin.z);
     if (horizDist < 2.25) {
-      if (this.chalkBarriers.length > 0 && this.checkBarrierHitSegment(origin, playerPos, '小黃口水舔', 'enemy-dog')) {
+      if (this.chalkBarriers.length > 0 && this.checkBarrierHitSegment(origin, hitTarget, '小黃口水舔', 'enemy-dog')) {
         return;
       }
-      this._notifyEnemyHitPlayer('bonk', lickCenter, '小黃口水舔');
+      if (this.isPointInKaiCradleFront(origin)) {
+        this._notifyEnemyHitPlayer('reflected', lickCenter, '小黃口水舔');
+      } else if (this.isShieldActive()) {
+        this._notifyEnemyHitPlayer('blocked', lickCenter, '小黃口水舔');
+      } else {
+        this._notifyEnemyHitPlayer('bonk', lickCenter, '小黃口水舔');
+      }
     } else {
       this.cb.onComicPop('舔！', lickCenter.clone().add(new THREE.Vector3(0, 0.45, 0)), '#ff9aa2', 0.88);
     }
   }
 
+  fireEnemyDogTailWhip(origin, forwardDir, playerPos) {
+    const hitTarget = this.getPlayerHitPosition();
+    sound.playDogPounceLaunch();
+    const arcCenter = origin.clone().addScaledVector(forwardDir, 0.9);
+    this._spawnRingWave(arcCenter, 0xffd166, 2.0, 0.34);
+    this._spawnImpactParticles(arcCenter, 0xf2b450, 8, 2.6, 0.36);
+
+    const horizDist = Math.hypot(hitTarget.x - origin.x, hitTarget.z - origin.z);
+    if (horizDist < 3.2) {
+      if (this.chalkBarriers.length > 0 && this.checkBarrierHitSegment(origin, hitTarget, '小黃搖尾巴', 'enemy-dog')) {
+        return;
+      }
+      if (this.isPointInKaiCradleFront(origin)) {
+        this._notifyEnemyHitPlayer('reflected', arcCenter, '小黃搖尾巴');
+      } else if (this.isShieldActive()) {
+        this._notifyEnemyHitPlayer('blocked', arcCenter, '小黃搖尾巴');
+      } else {
+        this._notifyEnemyHitPlayer('silenced', arcCenter, '小黃搖尾巴');
+      }
+    } else {
+      this.cb.onComicPop('甩尾！', arcCenter.clone().add(new THREE.Vector3(0, 0.45, 0)), '#ffd166', 0.9);
+    }
+  }
+
   triggerEnemyDogPounceLand(landPos, playerPos) {
     // Same orange + pink shockwave rings & sparkle burst as player School Dog Pounce!
+    const hitTarget = this.getPlayerHitPosition();
     sound.playDogPounceLand();
     this._spawnRingWave(landPos, 0xea9a2b, 2.4, 0.44);
     this._spawnRingWave(landPos, 0xf28496, 1.75, 0.35);
     this._spawnImpactParticles(landPos.clone().add(new THREE.Vector3(0, 0.25, 0)), 0xffd166, 12, 3.6, 0.5);
 
-    const horizDist = Math.hypot(playerPos.x - landPos.x, playerPos.z - landPos.z);
+    const horizDist = Math.hypot(hitTarget.x - landPos.x, hitTarget.z - landPos.z);
     if (horizDist < 2.25) {
       this._notifyEnemyHitPlayer('bonk', landPos.clone().add(new THREE.Vector3(0, 0.8, 0)), '小黃飛身撲擊');
     } else {
@@ -1382,18 +1577,132 @@ export class WeaponSystem {
   }
 
   // ==================== UPDATE SIMULATION ====================
-  _explodeMegaBall(pos) {
+  _explodeMegaBallSplash(pos) {
+    const splashRadius = 5.5;
+    sound.playRubberSnap(1.0);
     sound.playRubberBounce();
-    this.aim.addShake(0.028);
-    this._spawnRingWave(pos, 0xffca3a, 3.8, 0.5);
-    this._spawnImpactParticles(pos, 0xff924c, 12, 4.0, 0.6);
-    this.cb.onComicPop('咚！彈！', pos.clone().add(new THREE.Vector3(0, 0.4, 0)), '#ffca3a', 1.0);
+    this.aim.addShake(0.055);
+    this._spawnRingWave(pos, 0xffca3a, 5.4, 0.6);
+    this._spawnRingWave(pos, 0xff595e, 4.1, 0.48);
+    this._spawnImpactParticles(pos, 0xff924c, 18, 5.2, 0.72);
+    this._spawnImpactParticles(pos, 0x1982c4, 10, 4.6, 0.62);
+    this.cb.onComicPop('轟！橡皮筋大爆炸！', pos.clone().add(new THREE.Vector3(0, 0.6, 0)), '#ffca3a', 1.35);
 
     for (const t of this.targets.targets) {
       if (t.downTimer > 0) continue;
       const tPos = this.targets.getWorldCenter(t);
-      if (tPos.distanceTo(pos) < 3.0) {
-        this._registerTargetHit(t, 65, tPos, '被彈到了！', '#ff924c');
+      const dist = tPos.distanceTo(pos);
+      if (dist <= splashRadius) {
+        const falloff = 1 - Math.min(1, dist / splashRadius);
+        const dmg = Math.round(30 + falloff * 95);
+        const hitScore = Math.round(18 + falloff * 62);
+        this._registerTargetHit(
+          t,
+          dmg,
+          tPos,
+          falloff > 0.65 ? '近距大炸裂！' : '濺射到了！',
+          '#ff924c',
+          0,
+          { hitScore, showPoints: true },
+          pos
+        );
+      }
+    }
+  }
+
+  _resolveDogStormObstacles(storm) {
+    const { bounds, colliders } = this.classroom;
+    const radius = 0.46;
+
+    // 1) Clamp inside storm circle
+    const rx = storm.pos.x - storm.center.x;
+    const rz = storm.pos.z - storm.center.z;
+    const rDist = Math.hypot(rx, rz);
+    const maxR = Math.max(0.8, storm.radius - radius);
+    if (rDist > maxR && rDist > 1e-4) {
+      const nx = -rx / rDist;
+      const nz = -rz / rDist;
+      storm.pos.x = storm.center.x - nx * maxR;
+      storm.pos.z = storm.center.z - nz * maxR;
+      const vn = storm.vel.x * nx + storm.vel.z * nz;
+      if (vn < 0) {
+        storm.vel.x -= 2 * vn * nx;
+        storm.vel.z -= 2 * vn * nz;
+      }
+      storm.steerTimer = 0;
+    }
+
+    // 2) Classroom walls
+    if (storm.pos.x < bounds.minX + radius) { storm.pos.x = bounds.minX + radius; storm.vel.x = Math.abs(storm.vel.x); storm.steerTimer = 0; }
+    if (storm.pos.x > bounds.maxX - radius) { storm.pos.x = bounds.maxX - radius; storm.vel.x = -Math.abs(storm.vel.x); storm.steerTimer = 0; }
+    if (storm.pos.z < bounds.minZ + radius) { storm.pos.z = bounds.minZ + radius; storm.vel.z = Math.abs(storm.vel.z); storm.steerTimer = 0; }
+    if (storm.pos.z > bounds.maxZ - radius) { storm.pos.z = bounds.maxZ - radius; storm.vel.z = -Math.abs(storm.vel.z); storm.steerTimer = 0; }
+
+    // 3) Classroom desks, podium & tall cover obstacles (blocks & bounces the dog!)
+    for (const col of colliders) {
+      const b = col.box;
+      const cx = THREE.MathUtils.clamp(storm.pos.x, b.min.x, b.max.x);
+      const cz = THREE.MathUtils.clamp(storm.pos.z, b.min.z, b.max.z);
+      const dx = storm.pos.x - cx;
+      const dz = storm.pos.z - cz;
+      const distSq = dx * dx + dz * dz;
+      if (distSq < radius * radius) {
+        let nx = 0;
+        let nz = 0;
+        if (distSq > 1e-5) {
+          const d = Math.sqrt(distSq);
+          nx = dx / d;
+          nz = dz / d;
+          storm.pos.x += nx * (radius - d);
+          storm.pos.z += nz * (radius - d);
+        } else {
+          nx = storm.pos.x < (b.min.x + b.max.x) * 0.5 ? -1 : 1;
+          storm.pos.x = nx < 0 ? b.min.x - radius : b.max.x + radius;
+        }
+        const vn = storm.vel.x * nx + storm.vel.z * nz;
+        if (vn < 0) {
+          storm.vel.x -= 2 * vn * nx;
+          storm.vel.z -= 2 * vn * nz;
+        }
+        storm.steerTimer = 0;
+      }
+    }
+
+    // 4) Chalky's Chalk Barriers block & bounce Dog Storm too!
+    for (const bar of this.chalkBarriers) {
+      const relX = storm.pos.x - bar.center.x;
+      const relZ = storm.pos.z - bar.center.z;
+      const lx = relX * bar.right.x + relZ * bar.right.z;
+      const lz = relX * bar.forward.x + relZ * bar.forward.z;
+      const cx = THREE.MathUtils.clamp(lx, -bar.halfWidth, bar.halfWidth);
+      const cz = THREE.MathUtils.clamp(lz, -bar.halfThick, bar.halfThick);
+      const dx = lx - cx;
+      const dz = lz - cz;
+      const distSq = dx * dx + dz * dz;
+      if (distSq < radius * radius) {
+        let lnx = 0;
+        let lnz = 0;
+        if (distSq > 1e-5) {
+          const d = Math.sqrt(distSq);
+          lnx = dx / d;
+          lnz = dz / d;
+          const push = radius - d;
+          storm.pos.x += (bar.right.x * lnx + bar.forward.x * lnz) * push;
+          storm.pos.z += (bar.right.z * lnx + bar.forward.z * lnz) * push;
+        } else {
+          lnz = lz >= 0 ? 1 : -1;
+          const push = bar.halfThick + radius - Math.abs(lz);
+          storm.pos.x += bar.forward.x * lnz * push;
+          storm.pos.z += bar.forward.z * lnz * push;
+        }
+        const nx = bar.right.x * lnx + bar.forward.x * lnz;
+        const nz = bar.right.z * lnx + bar.forward.z * lnz;
+        const vn = storm.vel.x * nx + storm.vel.z * nz;
+        if (vn < 0) {
+          storm.vel.x -= 2 * vn * nx;
+          storm.vel.z -= 2 * vn * nz;
+        }
+        storm.steerTimer = 0;
       }
     }
   }
@@ -1419,25 +1728,6 @@ export class WeaponSystem {
       }
     }
 
-    // School Dog Mouth Catch timer
-    if (this.dogCatchTimer > 0) {
-      this.dogCatchTimer -= dt;
-      if (this.dogCatchTimer <= 0) {
-        this.dogCatchTimer = 0;
-        this.viewmodels.setDogCatchVisual(false);
-        if (this.cb.onCatchChange) this.cb.onCatchChange(false);
-      }
-    }
-
-    // Kai Cat's Cradle Reflect & skill busy timers
-    if (this.kaiCradleTimer > 0) {
-      this.kaiCradleTimer -= dt;
-      if (this.kaiCradleTimer <= 0) {
-        this.kaiCradleTimer = 0;
-        this.viewmodels.setKaiCradleVisual(false);
-        if (this.cb.onCradleChange) this.cb.onCradleChange(false);
-      }
-    }
     if (this.kaiRulerBurstTimer > 0) {
       this.kaiRulerBurstTimer = Math.max(0, this.kaiRulerBurstTimer - dt);
     }
@@ -1445,29 +1735,77 @@ export class WeaponSystem {
       this.kaiUltLockTimer = Math.max(0, this.kaiUltLockTimer - dt);
     }
 
-    // Dog Zoomies frenzy auto-lick aura (tightened close-up radius)
-    if (this.zoomiesTimer > 0) {
-      this.zoomiesTimer -= dt;
-      this.zoomiesTick = (this.zoomiesTick || 0) - dt;
-      if (this.zoomiesTick <= 0) {
-        this.zoomiesTick = 0.28;
-        const dogPos = this.camera.position;
+    // Overhead 3D full-body School Dog Storm Ultimate simulation
+    if (this.dogStorm.active) {
+      const s = this.dogStorm;
+      s.timer -= dt;
+      s.steerTimer -= dt;
+      if (s.steerTimer <= 0) {
+        s.steerTimer = 0.42 + Math.random() * 0.25;
+        this._pickDogStormTarget(s);
+      }
+
+      const toTgt = new THREE.Vector3(s.targetPt.x - s.pos.x, 0, s.targetPt.z - s.pos.z);
+      if (toTgt.lengthSq() < 0.35) {
+        this._pickDogStormTarget(s);
+      } else {
+        toTgt.normalize().multiplyScalar(13.5);
+        s.vel.lerp(toTgt, 1 - Math.exp(-dt * 9));
+        if (s.vel.lengthSq() > 1) s.vel.setLength(13.5);
+      }
+
+      s.pos.x += s.vel.x * dt;
+      s.pos.z += s.vel.z * dt;
+      this._resolveDogStormObstacles(s);
+
+      s.yaw = Math.atan2(s.vel.x, s.vel.z);
+      s.model.root.position.set(s.pos.x, 0, s.pos.z);
+      s.model.root.rotation.y = s.yaw;
+      poseCharacter(s.model, { dt, time: elapsed, phase: 0, walk: 1, pounce: true });
+
+      s.swirlMesh.position.set(s.pos.x, 0, s.pos.z);
+      s.swirlMesh.rotation.y += dt * 11;
+      if (s.ringMesh) {
+        s.ringMesh.material.opacity = 0.55 + Math.sin(elapsed * 8) * 0.22;
+      }
+
+      if (Math.random() < 0.55) {
         this._spawnImpactParticles(
-          dogPos.clone().add(new THREE.Vector3((Math.random() - 0.5) * 1.1, -0.35, (Math.random() - 0.5) * 1.1)),
+          new THREE.Vector3(s.pos.x + (Math.random() - 0.5) * 0.7, 0.35, s.pos.z + (Math.random() - 0.5) * 0.7),
           Math.random() > 0.5 ? 0xf28496 : 0xffd166,
-          4,
+          1,
           2.0,
-          0.35
+          0.32
         );
-        for (const t of this.targets.targets) {
-          if (t.downTimer > 0) continue;
-          const tPos = this.targets.getWorldCenter(t);
-          if (Math.hypot(tPos.x - dogPos.x, tPos.z - dogPos.z) < 2.15) {
+      }
+
+      // Actual 3D dog model collision damage (blocked by enemy defense skills & directional Kai Cradle!)
+      for (const t of this.targets.targets) {
+        if (t.downTimer > 0) continue;
+        const tPos = this.targets.getWorldCenter(t);
+        const horizDist = Math.hypot(tPos.x - s.pos.x, tPos.z - s.pos.z);
+        if (horizDist < t.hitRadius + 0.52 && Math.abs(tPos.y - 0.6) < 1.8) {
+          const lastAt = s.hitCooldowns.get(t.id) || -9;
+          if (elapsed - lastAt > 0.55) {
+            s.hitCooldowns.set(t.id, elapsed);
             sound.playDogLick();
-            this.viewmodels.triggerDogLick();
-            this._registerTargetHit(t, 34, tPos, '愛心狂舔！好癢！', '#ff9aa2');
+            this._registerTargetHit(
+              t,
+              38,
+              tPos,
+              '暴風撞飛！好癢！',
+              '#ffd166',
+              0,
+              {},
+              new THREE.Vector3(s.pos.x, 0.55, s.pos.z)
+            );
+            this._spawnImpactParticles(tPos, 0xffd166, 8, 3.2, 0.42);
           }
         }
+      }
+
+      if (s.timer <= 0) {
+        this.cancelDogStorm(true);
       }
     }
 
@@ -1485,10 +1823,20 @@ export class WeaponSystem {
       p.mesh.rotation.x += dt * 14;
       p.mesh.rotation.y += dt * 11;
 
-      // Check Chalky's fixed Chalk Barriers first: nullify non-caster projectiles passing through!
+      // Delayed detonation fuse for Kai's Mega Ball after bounce #2
       let consumed = false;
+      if (p.kind === 'megaball' && p.fuseTimer > 0) {
+        p.fuseTimer -= dt;
+        p.mesh.scale.setScalar(1 + Math.sin(elapsed * 40) * 0.22);
+        if (p.fuseTimer <= 0) {
+          this._explodeMegaBallSplash(p.pos.clone());
+          consumed = true;
+        }
+      }
+
+      // Check Chalky's fixed Chalk Barriers first: nullify non-caster projectiles passing through!
       const shooterOwner = p.ownerId || p.owner || 'other';
-      if (this.chalkBarriers.length > 0) {
+      if (!consumed && this.chalkBarriers.length > 0) {
         const labelMap = {
           rubber: '橡皮筋',
           reflected: '反彈彈',
@@ -1509,13 +1857,11 @@ export class WeaponSystem {
 
       // Check player collisions for enemy projectiles, or target collisions for player projectiles
       if (!consumed && p.team === 'enemy' && !p.bouncedByPlayer) {
-        const distToPlayer = p.pos.distanceTo(this.camera.position);
+        const playerHitPos = this.getPlayerHitPosition();
+        const distToPlayer = p.pos.distanceTo(playerHitPos);
         const shotLabel = p.shotLabel || '投射物';
-        if (this.isKaiCradleActive() && distToPlayer < 2.65) {
+        if (this.isPointInKaiCradleFront(p.pos) && distToPlayer < 2.65) {
           this._notifyEnemyHitPlayer('reflected', p.pos.clone(), shotLabel);
-          consumed = true;
-        } else if (this.isDogCatchActive() && distToPlayer < 2.75) {
-          this._notifyEnemyHitPlayer('caught', p.pos.clone(), shotLabel);
           consumed = true;
         } else if (this.isShieldActive() && distToPlayer < 1.35) {
           p.bouncedByPlayer = true;
@@ -1541,30 +1887,39 @@ export class WeaponSystem {
               this._detonateEraser(p.pos, t, shooterOwner);
               consumed = true;
             } else if (p.kind === 'megaball') {
-              this._explodeMegaBall(p.pos);
-              p.vel.z *= -0.8;
-              p.vel.y = Math.abs(p.vel.y) + 4;
-              p.bouncesLeft--;
-              if (p.bouncesLeft <= 0) consumed = true;
+              // Mega Ball bounces do NOT deal damage; count toward bounce #2 delayed splash explosion
+              sound.playRubberBounce();
+              this._spawnImpactParticles(p.pos, 0xffca3a, 6, 2.4, 0.28);
+              p.vel.z *= -0.78;
+              p.vel.y = Math.abs(p.vel.y) + 3.2;
+              p.pos.addScaledVector(p.vel.clone().normalize(), 0.45);
+              p.bounceCount = (p.bounceCount || 0) + 1;
+              if (p.bounceCount >= 2 && p.fuseTimer < 0) {
+                p.fuseTimer = 0.52;
+                this.cb.onComicPop('彈！彈！準備引爆！', p.pos.clone().add(new THREE.Vector3(0, 0.5, 0)), '#ffca3a', 1.05);
+              }
             } else {
               const isRubber = p.kind === 'rubber' || p.kind === 'reflected';
               const bounceCount = p.bounceCount || 0;
-              const bonusPts = isRubber && bounceCount > 0 ? bounceCount * 15 : 0;
+              // Kai ricochet: halve both damage & score on every bounce!
+              const decay = isRubber ? Math.pow(0.5, bounceCount) : 1;
+              const finalDmg = Math.max(1, Math.round(p.damage * decay));
               const scoreOpts = {
-                hitScore: p.hitScore != null ? p.hitScore + bonusPts : undefined,
-                tagOutBonus: p.tagOutBonus != null ? p.tagOutBonus + bonusPts : undefined,
+                hitScore: p.hitScore != null ? Math.max(1, Math.round(p.hitScore * decay)) : undefined,
+                tagOutBonus: p.tagOutBonus != null ? Math.round(p.tagOutBonus * decay) : undefined,
                 showPoints: Boolean(p.showPoints),
               };
-              const hitWord = isRubber && bounceCount > 0 ? '反彈啪！' : p.comic;
+              const hitWord = isRubber && bounceCount > 0 ? `反彈啪！（×${Math.round(decay * 100)}%）` : p.comic;
               // Chalk throw does NOT mark targets (only Eraser & Ult smoke mark!)
               this._registerTargetHit(
                 t,
-                p.damage,
+                finalDmg,
                 tPos,
                 hitWord,
                 p.color,
                 0,
-                scoreOpts
+                scoreOpts,
+                prevPos
               );
               this._spawnImpactParticles(p.pos, p.colorHex ?? 0xffb703, 9, 3.0, 0.45);
               consumed = true;
@@ -1641,9 +1996,13 @@ export class WeaponSystem {
             this._detonateEraser(p.pos, null, shooterOwner);
             consumed = true;
           } else if (p.kind === 'megaball') {
-            this._explodeMegaBall(p.pos);
-            p.bouncesLeft--;
-            if (p.bouncesLeft <= 0) consumed = true;
+            sound.playRubberBounce();
+            this._spawnImpactParticles(hitPoint, 0xffca3a, 7, 2.6, 0.3);
+            p.bounceCount = (p.bounceCount || 0) + 1;
+            if (p.bounceCount >= 2 && p.fuseTimer < 0) {
+              p.fuseTimer = 0.52;
+              this.cb.onComicPop('彈！彈！準備引爆！', hitPoint.clone().add(new THREE.Vector3(0, 0.5, 0)), '#ffca3a', 1.05);
+            }
           } else if ((p.kind === 'rubber' || p.kind === 'reflected') && p.bouncesLeft > 0) {
             sound.playRubberBounce();
             p.bouncesLeft--;

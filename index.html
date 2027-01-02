@@ -27,9 +27,9 @@
       <div class="shield-ring"></div>
       <span class="shield-banner">我有防護罩！無敵防禦中</span>
     </div>
-    <div id="catch-overlay" aria-hidden="true">
-      <div class="catch-ring"></div>
-      <span class="catch-banner">🐾 張嘴接住中！攔截所有射擊</span>
+    <div id="silence-overlay" aria-hidden="true">
+      <div class="silence-ring"></div>
+      <span class="silence-banner">🐾 被小黃搖尾巴掃中！暫時無法攻擊與放招！</span>
     </div>
     <div id="cradle-overlay" aria-hidden="true">
       <div class="cradle-ring"></div>
@@ -63,7 +63,7 @@
           <div class="hero-meta">
             <span class="hero-role">蓄力反彈 × 翻花繩</span>
             <h2 class="hero-name">彈指阿凱</h2>
-            <p class="hero-desc">長按蓄力拉高得分，每發皆可彈射，E 張開翻花繩反彈！</p>
+            <p class="hero-desc">雙手拉開蓄力，五指齊射、正面翻花繩反彈與延遲引爆大球！</p>
           </div>
         </button>
 
@@ -123,9 +123,9 @@
             </svg>
           </div>
           <div class="hero-meta">
-            <span class="hero-role">全向飛撲 × 接招狂舔</span>
+            <span class="hero-role">全向飛撲 × 搖尾封技</span>
             <h2 class="hero-name">校狗小黃</h2>
-            <p class="hero-desc">3 次充能 360° 全向飛身撲擊，還能張嘴接住對手射擊令其失效！</p>
+            <p class="hero-desc">3 次全向飛撲、搖尾巴掃暈封技，大絕切換俯瞰暴風亂竄！</p>
           </div>
         </button>
       </section>
@@ -243,7 +243,7 @@
     <!-- Bottom Thumb Controls -->
     <footer class="hud-bottom">
       <div class="skill-dock-left">
-        <!-- Omnidirectional horizontal movement pad (available for ALL characters!) -->
+        <!-- Omnidirectional horizontal movement pad ONLY -->
         <div id="move-pad" class="move-pad" aria-label="全角色 360 度移動方向盤">
           <span class="pad-dir pad-n">▲</span>
           <span class="pad-dir pad-s">▼</span>
@@ -251,25 +251,32 @@
           <span class="pad-dir pad-e">▶</span>
           <div id="move-knob" class="move-knob">👟</div>
         </div>
+      </div>
 
-        <button type="button" class="skill-btn" id="btn-skill-1" data-skill="skill1">
-          <span class="skill-key">Q</span>
-          <span class="skill-charges hidden" id="s1-charges">2</span>
-          <span class="skill-icon" id="s1-icon">📏</span>
-          <span class="skill-name" id="s1-name">木尺五連發</span>
-          <span class="skill-cd" id="s1-cd"></span>
+      <!-- Right action cluster: inset fire button (slide-aim margin) + upper-left skill fan + jump -->
+      <div class="right-action-cluster">
+        <button type="button" class="jump-btn" id="btn-jump" aria-label="跳躍">
+          <span class="skill-key">Space</span>
+          <span class="jump-icon">⬆️</span>
+          <span class="jump-label">跳躍</span>
         </button>
 
-        <button type="button" class="skill-btn" id="btn-skill-2" data-skill="skill2">
+        <button type="button" class="skill-btn" id="btn-skill-2" data-skill="skill2" data-fan-slot="bottom">
           <span class="skill-key">E</span>
           <span class="skill-icon" id="s2-icon">🪢</span>
           <span class="skill-name" id="s2-name">翻花繩反彈</span>
           <span class="skill-cd" id="s2-cd"></span>
         </button>
-      </div>
 
-      <div class="skill-dock-right">
-        <button type="button" class="skill-btn skill-ult" id="btn-skill-ult" data-skill="ult">
+        <button type="button" class="skill-btn" id="btn-skill-1" data-skill="skill1" data-fan-slot="middle">
+          <span class="skill-key">Q</span>
+          <span class="skill-charges hidden" id="s1-charges">3</span>
+          <span class="skill-icon" id="s1-icon">🖐️</span>
+          <span class="skill-name" id="s1-name">五指齊射</span>
+          <span class="skill-cd" id="s1-cd"></span>
+        </button>
+
+        <button type="button" class="skill-btn skill-ult" id="btn-skill-ult" data-skill="ult" data-fan-slot="top">
           <span class="skill-key">F</span>
           <span class="skill-icon" id="ult-icon">🌈</span>
           <span class="skill-name" id="ult-name">橡皮筋大球</span>

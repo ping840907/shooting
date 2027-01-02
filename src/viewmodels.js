@@ -30,13 +30,15 @@ export class ViewmodelRig {
     this.recoil = 0;
     this.chargeRatio = 0;
     this.clapTimer = 0;
-    this.rulerTimer = 0;
+    this.fiveFingerTimer = 0;
     this.rapidTimer = 0;
     this.beamTimer = 0;
     this.shieldTimer = 0;
     this.lickTimer = 0;
     this.pounceTimer = 0;
     this.dashAnimTimer = 0;
+    this.tailWhipTimer = 0;
+    this.tailWhipDuration = 0.52;
     this.runSpeed = 0;
     this.dogWalkLift = 0;
     this.kaiCradleActive = false;
@@ -97,28 +99,38 @@ export class ViewmodelRig {
     band.scale.set(1.6, 0.55, 1.0);
     rightHand.add(band);
 
-    // Wooden 30cm ruler that swings in for Skill 1
-    const rulerGroup = new THREE.Group();
-    const ruler = new THREE.Mesh(
-      new THREE.BoxGeometry(0.055, 0.015, 0.52),
-      new THREE.MeshToonMaterial({ color: 0xd9a05b })
-    );
-    ruler.position.set(-0.18, 0.04, -0.18);
-    rulerGroup.add(ruler);
-    [0xea5b2b, 0xf4a226, 0x2a9d8f, 0xe76f51, 0xf6bd60].forEach((col, i) => {
+    // Open-palm 5-finger simultaneous rubber-band burst mesh for Skill 1
+    const palmFiveGroup = new THREE.Group();
+    palmFiveGroup.position.set(-0.08, 0.06, -0.18);
+    const openPalm = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.13, 0.04), SKIN_MAT);
+    palmFiveGroup.add(openPalm);
+    const fiveColors = [0xff595e, 0xffca3a, 0x8ac926, 0x1982c4, 0xff924c];
+    const fingerSpecs = [
+      { x: -0.095, y: 0.01, rz: 0.92, len: 0.10 },
+      { x: -0.055, y: 0.10, rz: 0.28, len: 0.12 },
+      { x: -0.005, y: 0.125, rz: 0.05, len: 0.135 },
+      { x: 0.045, y: 0.11, rz: -0.18, len: 0.12 },
+      { x: 0.088, y: 0.075, rz: -0.45, len: 0.095 },
+    ];
+    fingerSpecs.forEach((fs, idx) => {
+      const f = createFinger(0.017, fs.len);
+      f.position.set(fs.x, fs.y, 0);
+      f.rotation.z = fs.rz;
+      palmFiveGroup.add(f);
       const rb = new THREE.Mesh(
-        new THREE.BoxGeometry(0.064, 0.024, 0.018),
-        new THREE.MeshToonMaterial({ color: col })
+        new THREE.TorusGeometry(0.025, 0.006, 6, 14),
+        new THREE.MeshToonMaterial({ color: fiveColors[idx] })
       );
-      rb.position.set(-0.18, 0.04, -0.34 + i * 0.045);
-      rulerGroup.add(rb);
+      rb.position.set(fs.x, fs.y + 0.025, -0.012);
+      rb.rotation.x = Math.PI / 2;
+      palmFiveGroup.add(rb);
     });
-    rulerGroup.visible = false;
-    rightHand.add(rulerGroup);
+    palmFiveGroup.visible = false;
+    rightHand.add(palmFiveGroup);
 
     group.add(rightHand);
 
-    // Symmetric Left Hand (appears when stretching Cat's Cradle!)
+    // Symmetric Left Hand (appears when charging 2-hand pull OR stretching Cat's Cradle!)
     const leftHand = new THREE.Group();
     leftHand.position.set(-0.32, -0.32, -0.58);
     const lSleeve = new THREE.Mesh(new THREE.CylinderGeometry(0.068, 0.078, 0.36, 12), SLEEVE_KAI);
@@ -136,6 +148,12 @@ export class ViewmodelRig {
     });
     leftHand.visible = false;
     group.add(leftHand);
+
+    // Stretched rubber band connecting Left Hand -> Right Hand during 2-hand primary charge
+    const pullBandMat = new THREE.MeshToonMaterial({ color: 0xf48c06 });
+    const pullBand = new THREE.Mesh(new THREE.CylinderGeometry(0.0085, 0.0085, 1, 8), pullBandMat);
+    pullBand.visible = false;
+    group.add(pullBand);
 
     // 3D Rubber-Band Cat's Cradle Reflect Web
     const cradleGroup = new THREE.Group();
@@ -190,7 +208,7 @@ export class ViewmodelRig {
     cradleGroup.visible = false;
     group.add(cradleGroup);
 
-    return { group, rightHand, leftHand, cradleGroup, band, bandMat, rulerGroup };
+    return { group, rightHand, leftHand, cradleGroup, band, bandMat, pullBand, pullBandMat, palmFiveGroup };
   }
 
   _buildChalkyModel() {
@@ -375,20 +393,43 @@ export class ViewmodelRig {
     tongueGroup.visible = false;
     group.add(tongueGroup);
 
-    // Golden intercept catch ring shimmering in front of snout when Catch stance is active
-    const catchAura = new THREE.Mesh(
-      new THREE.TorusGeometry(0.24, 0.016, 10, 24),
-      new THREE.MeshBasicMaterial({
-        color: 0xffd166,
-        transparent: true,
-        opacity: 0.72,
-      })
-    );
-    catchAura.position.set(0, -0.1, -0.68);
-    catchAura.visible = false;
-    group.add(catchAura);
+    // U-shaped golden hindquarters + wagging bushy tail peeking from bottom-right for Tail Whip skill
+    const tailWhipGroup = new THREE.Group();
+    tailWhipGroup.position.set(0.32, -0.34, -0.56);
 
-    return { group, leftPaw, rightPaw, tongueGroup, catchAura };
+    const hip = new THREE.Mesh(new THREE.CapsuleGeometry(0.115, 0.2, 6, 12), FUR_GOLD);
+    hip.rotation.z = Math.PI / 2.2;
+    hip.rotation.y = -0.35;
+    hip.position.set(0.06, -0.04, 0.04);
+    tailWhipGroup.add(hip);
+
+    const hipCream = new THREE.Mesh(new THREE.SphereGeometry(0.088, 10, 8), FUR_CREAM);
+    hipCream.scale.set(1.1, 0.85, 1.0);
+    hipCream.position.set(-0.02, -0.08, 0.02);
+    tailWhipGroup.add(hipCream);
+
+    const hindPaw = new THREE.Mesh(new THREE.SphereGeometry(0.056, 10, 8), FUR_CREAM);
+    hindPaw.scale.set(1.1, 0.72, 1.25);
+    hindPaw.position.set(0.12, -0.13, -0.05);
+    tailWhipGroup.add(hindPaw);
+
+    const tailPivot = new THREE.Group();
+    tailPivot.position.set(-0.08, -0.02, 0.02);
+    const tailShaft = new THREE.Mesh(new THREE.CapsuleGeometry(0.036, 0.24, 6, 10), FUR_GOLD);
+    tailShaft.rotation.z = 0.55;
+    tailShaft.rotation.x = -0.35;
+    tailShaft.position.set(-0.08, 0.12, -0.08);
+    tailPivot.add(tailShaft);
+
+    const tailTip = new THREE.Mesh(new THREE.SphereGeometry(0.044, 10, 8), FUR_CREAM);
+    tailTip.position.set(-0.15, 0.23, -0.13);
+    tailPivot.add(tailTip);
+
+    tailWhipGroup.add(tailPivot);
+    tailWhipGroup.visible = false;
+    group.add(tailWhipGroup);
+
+    return { group, leftPaw, rightPaw, tongueGroup, tailWhipGroup, tailPivot };
   }
 
   setCharacter(charId) {
@@ -411,8 +452,8 @@ export class ViewmodelRig {
     this.recoil = Math.min(0.45, this.recoil + strength);
   }
 
-  triggerRulerBurst() {
-    this.rulerTimer = 0.75;
+  triggerFiveFingerBurst() {
+    this.fiveFingerTimer = 0.45;
   }
 
   triggerEraserClap() {
@@ -443,14 +484,9 @@ export class ViewmodelRig {
     this.pounceTimer = duration;
   }
 
-  setDogCatchVisual(active) {
-    this.models.dog.catchAura.visible = active;
-    this.dogCatchActive = active;
-  }
-
-  triggerDogChomp() {
-    this.chompTimer = 0.22;
-    this.recoil = 0.18;
+  triggerDogTailWhip(duration = 0.52) {
+    this.tailWhipDuration = duration;
+    this.tailWhipTimer = duration;
   }
 
   setKaiCradleVisual(active) {
@@ -486,6 +522,7 @@ export class ViewmodelRig {
 
     if (this.activeChar === 'kai') {
       const m = this.models.kai;
+      const c = Math.min(1, this.chargeRatio);
       const stretch = 1 + this.chargeRatio * 1.45;
       m.band.scale.set(1.6 * stretch, Math.max(0.25, 0.55 - this.chargeRatio * 0.22), 1.0);
       m.band.position.z = -0.12 + this.chargeRatio * 0.08;
@@ -493,11 +530,15 @@ export class ViewmodelRig {
       m.bandMat.color.setHex(this.chargeRatio > 0.85 ? 0xff2e00 : 0xf48c06);
 
       if (this.cradleSnapTimer > 0) this.cradleSnapTimer = Math.max(0, this.cradleSnapTimer - dt);
+      if (this.fiveFingerTimer > 0) this.fiveFingerTimer = Math.max(0, this.fiveFingerTimer - dt);
 
-      const lerpK = 1 - Math.exp(-dt * 12);
+      const lerpK = 1 - Math.exp(-dt * 14);
       if (this.kaiCradleActive) {
         m.leftHand.visible = true;
         m.cradleGroup.visible = true;
+        m.pullBand.visible = false;
+        m.palmFiveGroup.visible = false;
+        m.band.visible = false;
         m.rightHand.position.x = THREE.MathUtils.lerp(m.rightHand.position.x, 0.27 + jitter, lerpK);
         m.rightHand.position.y = THREE.MathUtils.lerp(m.rightHand.position.y, -0.22, lerpK);
         m.rightHand.position.z = THREE.MathUtils.lerp(m.rightHand.position.z, -0.56, lerpK);
@@ -510,20 +551,60 @@ export class ViewmodelRig {
         m.cradleGroup.scale.set(1 + snapWave * 0.08, hum, 1);
         m.cradleGroup.position.z = -0.64 - snapWave * 0.07;
         m.cradleGroup.rotation.z = Math.sin(elapsed * 7) * 0.02;
+      } else if (this.fiveFingerTimer > 0) {
+        m.leftHand.visible = false;
+        m.cradleGroup.visible = false;
+        m.pullBand.visible = false;
+        m.band.visible = false;
+        m.palmFiveGroup.visible = true;
+        const push = Math.sin((this.fiveFingerTimer / 0.45) * Math.PI);
+        m.rightHand.position.x = THREE.MathUtils.lerp(m.rightHand.position.x, 0.14, lerpK);
+        m.rightHand.position.y = THREE.MathUtils.lerp(m.rightHand.position.y, -0.20, lerpK);
+        m.rightHand.position.z = THREE.MathUtils.lerp(m.rightHand.position.z, -0.54 - push * 0.12, lerpK);
+        m.palmFiveGroup.scale.setScalar(1 + push * 0.15);
+      } else if (this.chargeRatio > 0.01) {
+        // Two-hand rubber-band pull charge animation!
+        m.leftHand.visible = true;
+        m.cradleGroup.visible = false;
+        m.palmFiveGroup.visible = false;
+        m.band.visible = false;
+        m.pullBand.visible = true;
+
+        const targetLX = -0.20;
+        const targetLY = -0.24;
+        const targetLZ = -0.62;
+        const targetRX = 0.14 + c * 0.24 + jitter;
+        const targetRY = -0.24 + jitter * 0.5;
+        const targetRZ = -0.58 + c * 0.18;
+
+        m.leftHand.position.set(
+          THREE.MathUtils.lerp(m.leftHand.position.x, targetLX, lerpK),
+          THREE.MathUtils.lerp(m.leftHand.position.y, targetLY, lerpK),
+          THREE.MathUtils.lerp(m.leftHand.position.z, targetLZ, lerpK)
+        );
+        m.rightHand.position.set(
+          THREE.MathUtils.lerp(m.rightHand.position.x, targetRX, lerpK),
+          THREE.MathUtils.lerp(m.rightHand.position.y, targetRY, lerpK),
+          THREE.MathUtils.lerp(m.rightHand.position.z, targetRZ, lerpK)
+        );
+
+        const a = new THREE.Vector3(m.leftHand.position.x + 0.06, m.leftHand.position.y + 0.04, m.leftHand.position.z - 0.06);
+        const b = new THREE.Vector3(m.rightHand.position.x - 0.04, m.rightHand.position.y + 0.05, m.rightHand.position.z - 0.04);
+        const seg = b.clone().sub(a);
+        const dist = Math.max(0.05, seg.length());
+        m.pullBand.position.copy(a).add(b).multiplyScalar(0.5);
+        m.pullBand.scale.set(Math.max(0.65, 1.15 - c * 0.4), dist, Math.max(0.65, 1.15 - c * 0.4));
+        m.pullBand.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), seg.normalize());
+        m.pullBandMat.color.setHex(c > 0.85 ? 0xff2e00 : (c > 0.45 ? 0xff9f1c : 0xf48c06));
       } else {
         m.leftHand.visible = false;
         m.cradleGroup.visible = false;
+        m.pullBand.visible = false;
+        m.palmFiveGroup.visible = false;
+        m.band.visible = true;
         m.rightHand.position.x = THREE.MathUtils.lerp(m.rightHand.position.x, 0.32, lerpK) + jitter;
         m.rightHand.position.y = THREE.MathUtils.lerp(m.rightHand.position.y, -0.32, lerpK);
         m.rightHand.position.z = THREE.MathUtils.lerp(m.rightHand.position.z, -0.58, lerpK);
-      }
-
-      if (this.rulerTimer > 0) {
-        this.rulerTimer -= dt;
-        m.rulerGroup.visible = true;
-        m.rulerGroup.rotation.z = Math.sin(elapsed * 32) * 0.08;
-      } else {
-        m.rulerGroup.visible = false;
       }
     }
 
@@ -579,7 +660,6 @@ export class ViewmodelRig {
       this.dogWalkLift = THREE.MathUtils.lerp(this.dogWalkLift, isMoving ? 1 : 0, lerpK);
 
       if (this.dashAnimTimer > 0) this.dashAnimTimer -= dt;
-      if (this.chompTimer > 0) this.chompTimer -= dt;
 
       if (this.pounceTimer > 0) {
         this.pounceTimer -= dt;
@@ -592,17 +672,6 @@ export class ViewmodelRig {
         m.rightPaw.position.z = THREE.MathUtils.lerp(m.rightPaw.position.z, -0.60, lerpK);
         m.leftPaw.rotation.x = THREE.MathUtils.lerp(m.leftPaw.rotation.x, 0.48, lerpK);
         m.rightPaw.rotation.x = THREE.MathUtils.lerp(m.rightPaw.rotation.x, 0.48, lerpK);
-      } else if (this.dogCatchActive) {
-        // Keep paws tucked low around -0.46 with subtle alert pulse
-        const pulse = Math.sin(elapsed * 12) * 0.01;
-        m.leftPaw.position.x = THREE.MathUtils.lerp(m.leftPaw.position.x, -0.26, lerpK);
-        m.leftPaw.position.y = THREE.MathUtils.lerp(m.leftPaw.position.y, -0.46 + pulse, lerpK);
-        m.leftPaw.position.z = THREE.MathUtils.lerp(m.leftPaw.position.z, -0.54, lerpK);
-        m.rightPaw.position.x = THREE.MathUtils.lerp(m.rightPaw.position.x, 0.26, lerpK);
-        m.rightPaw.position.y = THREE.MathUtils.lerp(m.rightPaw.position.y, -0.46 - pulse, lerpK);
-        m.rightPaw.position.z = THREE.MathUtils.lerp(m.rightPaw.position.z, -0.54, lerpK);
-        m.leftPaw.rotation.x = THREE.MathUtils.lerp(m.leftPaw.rotation.x, 0.16, lerpK);
-        m.rightPaw.rotation.x = THREE.MathUtils.lerp(m.rightPaw.rotation.x, 0.16, lerpK);
       } else {
         // Completely hidden at -0.50 when idle; frame-rate-independent subtle peek only while walking/running
         const wave = Math.sin(elapsed * sprintFreq);
@@ -619,10 +688,21 @@ export class ViewmodelRig {
         m.rightPaw.rotation.x = THREE.MathUtils.lerp(m.rightPaw.rotation.x, -wave * 0.14 * this.dogWalkLift, lerpK);
       }
 
-      if (m.catchAura.visible) {
-        m.catchAura.rotation.z += dt * 3.2;
-        const chompScale = this.chompTimer > 0 ? 1.35 : (1 + Math.sin(elapsed * 8) * 0.07);
-        m.catchAura.scale.setScalar(chompScale);
+      if (this.tailWhipTimer > 0) {
+        this.tailWhipTimer = Math.max(0, this.tailWhipTimer - dt);
+        const t = 1 - this.tailWhipTimer / Math.max(0.01, this.tailWhipDuration);
+        const emerge = Math.sin(t * Math.PI);
+        m.tailWhipGroup.visible = true;
+        m.tailWhipGroup.position.set(
+          0.34 - emerge * 0.10,
+          -0.44 + emerge * 0.18,
+          -0.56 - emerge * 0.05
+        );
+        m.tailWhipGroup.rotation.y = -0.35 + emerge * 0.45;
+        m.tailPivot.rotation.y = Math.sin(t * Math.PI * 4) * 1.15;
+        m.tailPivot.rotation.z = Math.cos(t * Math.PI * 4) * 0.3;
+      } else {
+        m.tailWhipGroup.visible = false;
       }
 
       if (this.lickTimer > 0) {
