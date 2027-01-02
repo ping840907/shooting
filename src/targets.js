@@ -37,16 +37,93 @@ const GUARD_TEXT = {
 function createGuardVisual(kind, model) {
   const g = new THREE.Group();
   if (kind === 'kai') {
-    const mat = new THREE.MeshBasicMaterial({ color: 0xff8c1a });
-    const a = new THREE.Mesh(new THREE.TorusGeometry(0.55, 0.014, 6, 28), mat);
-    const b = new THREE.Mesh(new THREE.TorusGeometry(0.55, 0.014, 6, 28), mat);
-    b.scale.set(1, 0.55, 1);
-    b.rotation.z = Math.PI / 4;
-    const c = b.clone();
-    c.rotation.z = -Math.PI / 4;
-    g.add(a, b, c);
-    g.position.set(0, model.centerY + 0.05, 0.6);
-    g.userData.spin = true;
+    // Non-spinning front-only curved Cat's Cradle shield facing +Z (±65° matching dot > 0.25)
+    const arcRadius = 0.74;
+    const halfArc = Math.PI * 0.36;
+    const arcLen = halfArc * 2;
+    const shieldH = 1.06;
+
+    // 1) Translucent curved shield panel strictly in front of Kai
+    const panel = new THREE.Mesh(
+      new THREE.CylinderGeometry(arcRadius, arcRadius, shieldH, 18, 1, true, -halfArc, arcLen),
+      new THREE.MeshBasicMaterial({
+        color: 0xffa94d,
+        transparent: true,
+        opacity: 0.22,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      })
+    );
+    g.add(panel);
+
+    // 2) Top & bottom bright orange curved arc rims + left/right edge posts
+    const rimMat = new THREE.MeshBasicMaterial({ color: 0xff6b2b, side: THREE.DoubleSide });
+    const rimGeo = new THREE.CylinderGeometry(arcRadius + 0.01, arcRadius + 0.01, 0.045, 18, 1, true, -halfArc, arcLen);
+    const rimTop = new THREE.Mesh(rimGeo, rimMat);
+    rimTop.position.y = shieldH * 0.5 - 0.01;
+    const rimBot = new THREE.Mesh(rimGeo, rimMat);
+    rimBot.position.y = -shieldH * 0.5 + 0.01;
+    g.add(rimTop, rimBot);
+
+    const postGeo = new THREE.CylinderGeometry(0.022, 0.022, shieldH, 8);
+    const edgeX = arcRadius * Math.sin(halfArc);
+    const edgeZ = arcRadius * Math.cos(halfArc);
+    const postL = new THREE.Mesh(postGeo, rimMat);
+    postL.position.set(-edgeX, 0, edgeZ);
+    const postR = new THREE.Mesh(postGeo, rimMat);
+    postR.position.set(edgeX, 0, edgeZ);
+    g.add(postL, postR);
+
+    // 3) Crisscrossed Cat's Cradle rubber-band web stretched across the front arc
+    const webR = arcRadius + 0.01;
+    const arcPt = (theta, y) => new THREE.Vector3(webR * Math.sin(theta), y, webR * Math.cos(theta));
+    const orangeMat = new THREE.MeshBasicMaterial({ color: 0xff6b2b });
+    const goldMat = new THREE.MeshBasicMaterial({ color: 0xffd166 });
+    const addBand = (pA, pB, mat) => {
+      const dir = pB.clone().sub(pA);
+      const band = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, dir.length(), 6), mat);
+      band.position.copy(pA).add(pB).multiplyScalar(0.5);
+      band.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.normalize());
+      g.add(band);
+    };
+
+    const tEdge = Math.PI * 0.34;
+    const tl = arcPt(-tEdge, 0.42);
+    const tr = arcPt(tEdge, 0.42);
+    const bl = arcPt(-tEdge, -0.42);
+    const br = arcPt(tEdge, -0.42);
+    const tc = arcPt(0, 0.44);
+    const bc = arcPt(0, -0.44);
+    const ml = arcPt(-tEdge * 0.52, 0);
+    const mr = arcPt(tEdge * 0.52, 0);
+
+    // Upper & lower horizontal cords + X diagonals + inner diamond
+    addBand(tl, tr, orangeMat);
+    addBand(bl, br, orangeMat);
+    addBand(tl, br, goldMat);
+    addBand(tr, bl, goldMat);
+    addBand(tc, ml, orangeMat);
+    addBand(tc, mr, orangeMat);
+    addBand(bc, ml, orangeMat);
+    addBand(bc, mr, orangeMat);
+    addBand(ml, mr, goldMat);
+
+    // 4) Ground directional sector arc highlighting the front-only defense zone
+    const floorArc = new THREE.Mesh(
+      new THREE.RingGeometry(0.44, 0.86, 18, 1, -Math.PI / 2 - halfArc, arcLen),
+      new THREE.MeshBasicMaterial({
+        color: 0xff922b,
+        transparent: true,
+        opacity: 0.35,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      })
+    );
+    floorArc.rotation.x = -Math.PI / 2;
+    floorArc.position.y = -(model.centerY + 0.04) + 0.05;
+    g.add(floorArc);
+
+    g.position.set(0, model.centerY + 0.04, 0);
   } else if (kind === 'bang') {
     const bubble = new THREE.Mesh(
       new THREE.SphereGeometry(0.95, 16, 12),
@@ -700,7 +777,7 @@ export class TargetManager {
         t.guardMesh.visible = Boolean(t.guardKind);
         if (t.guardKind) {
           t.guardMesh.rotation.z = t.guardMesh.userData.spin ? elapsed * 1.5 : 0;
-          const pulse = 1 + Math.sin(elapsed * 8) * 0.03;
+          const pulse = 1 + Math.sin(elapsed * 8) * 0.02;
           t.guardMesh.scale.setScalar(pulse);
         }
 

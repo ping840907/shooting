@@ -1167,7 +1167,7 @@ export class WeaponSystem {
     this._spawnImpactParticles(landPos.clone().add(new THREE.Vector3(0, 0.25, 0)), 0xffd166, 12, 3.6, 0.5);
 
     let hitCount = 0;
-    const damage = 40;
+    const damage = 24;
     for (const t of this.targets.targets) {
       if (t.downTimer > 0) continue;
       const tPos = this.targets.getWorldCenter(t);
