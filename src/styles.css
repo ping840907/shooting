@@ -789,6 +789,26 @@ body {
   accent-color: var(--chalkboard);
 }
 
+.popover-toggle-row {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  cursor: pointer;
+  user-select: none;
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: rgba(31, 75, 57, 0.06);
+}
+
+.popover-toggle-row input[type="checkbox"] {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  accent-color: var(--chalkboard);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
 .popover-hint {
   font-size: 0.74rem;
   line-height: 1.45;

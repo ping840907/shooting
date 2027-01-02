@@ -40,6 +40,7 @@ const gyroSensSlider = document.getElementById('gyro-sens-slider');
 const gyroSensVal = document.getElementById('gyro-sens-val');
 const mouseSensSlider = document.getElementById('mouse-sens-slider');
 const mouseSensVal = document.getElementById('mouse-sens-val');
+const comicPopToggle = document.getElementById('comic-pop-toggle');
 
 const movePad = document.getElementById('move-pad');
 const moveKnob = document.getElementById('move-knob');
@@ -117,6 +118,7 @@ const state = {
   combo: 0,
   comboTimer: 0,
   audioEnabled: true,
+  hideComicPops: false,
   isCharging: false,
   chargeTime: 0,
   kaiQueuedRatio: null,
@@ -146,8 +148,17 @@ const state = {
   hitmarkerTimer: 0,
 };
 
+try {
+  state.hideComicPops = localStorage.getItem('recess_hide_comic_pops') === '1';
+} catch (_) {
+  state.hideComicPops = false;
+}
+if (comicPopToggle) comicPopToggle.checked = state.hideComicPops;
+comicLayer.classList.toggle('hidden', state.hideComicPops);
+
 // ==================== COMIC ONOMATOPOEIA POPUPS ====================
 function spawnComicPop(text, worldPos, bgColor = '#ffd166', scale = 1.0) {
+  if (state.hideComicPops) return;
   let x = window.innerWidth * 0.5;
   let y = window.innerHeight * 0.42;
 
@@ -1013,6 +1024,21 @@ mouseSensSlider.addEventListener('input', () => {
   aimController.mouseSensitivity = v;
   mouseSensVal.textContent = `${v.toFixed(1)}x`;
 });
+
+if (comicPopToggle) {
+  comicPopToggle.addEventListener('change', () => {
+    state.hideComicPops = comicPopToggle.checked;
+    try {
+      localStorage.setItem('recess_hide_comic_pops', state.hideComicPops ? '1' : '0');
+    } catch (_) {
+      // Ignore storage errors (e.g. private browsing)
+    }
+    comicLayer.classList.toggle('hidden', state.hideComicPops);
+    if (state.hideComicPops) {
+      comicLayer.innerHTML = '';
+    }
+  });
+}
 
 // Multi-touch simultaneous skill & jump buttons (work while holding #move-pad or #btn-fire!)
 if (btnJump) bindMultiTouchButton(btnJump, () => triggerJump());
