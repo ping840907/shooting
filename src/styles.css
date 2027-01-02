@@ -926,7 +926,7 @@ body {
 
 .right-action-cluster {
   position: relative;
-  width: 310px;
+  width: 320px;
   height: 245px;
   pointer-events: none;
   flex-shrink: 0;
@@ -938,6 +938,7 @@ body {
 }
 
 .right-action-cluster .fire-btn {
+  position: absolute;
   right: 34px;
   bottom: 26px;
   width: 92px;
@@ -945,27 +946,30 @@ body {
 }
 
 .right-action-cluster .skill-btn {
-  width: 78px;
-  height: 72px;
+  position: absolute;
+  width: 76px;
+  height: 70px;
 }
 
 .right-action-cluster .skill-btn[data-fan-slot="bottom"] {
-  right: 152px;
+  right: 146px;
   bottom: 26px;
 }
 
 .right-action-cluster .skill-btn[data-fan-slot="middle"] {
-  right: 132px;
+  right: 126px;
   bottom: 112px;
 }
 
 .right-action-cluster .skill-btn[data-fan-slot="top"] {
-  right: 52px;
-  bottom: 146px;
+  right: 38px;
+  bottom: 144px;
 }
 
+.right-action-cluster .jump-btn,
 .jump-btn {
-  right: 242px;
+  position: absolute;
+  right: 238px;
   bottom: 26px;
   width: 58px;
   height: 58px;
@@ -1494,15 +1498,15 @@ body {
   }
 
   .right-action-cluster {
-    width: 252px;
-    height: 205px;
+    width: 248px;
+    height: 196px;
   }
 
   .right-action-cluster .fire-btn {
-    right: 22px;
-    bottom: 16px;
-    width: 78px;
-    height: 78px;
+    right: 20px;
+    bottom: 14px;
+    width: 76px;
+    height: 76px;
     touch-action: none;
   }
 
@@ -1513,23 +1517,23 @@ body {
   }
 
   .right-action-cluster .skill-btn[data-fan-slot="bottom"] {
-    right: 114px;
-    bottom: 16px;
+    right: 110px;
+    bottom: 14px;
   }
 
   .right-action-cluster .skill-btn[data-fan-slot="middle"] {
-    right: 98px;
-    bottom: 84px;
+    right: 96px;
+    bottom: 82px;
   }
 
   .right-action-cluster .skill-btn[data-fan-slot="top"] {
-    right: 32px;
-    bottom: 112px;
+    right: 26px;
+    bottom: 108px;
   }
 
-  .jump-btn {
-    right: 184px;
-    bottom: 16px;
+  .right-action-cluster .jump-btn {
+    right: 180px;
+    bottom: 14px;
     width: 48px;
     height: 48px;
   }
@@ -1798,14 +1802,14 @@ body {
   /* Keep status banners tucked under the slim top bar */
   #smoke-overlay,
   #shield-overlay,
-  #catch-overlay,
+  #silence-overlay,
   #cradle-overlay {
     padding-top: max(58px, calc(env(safe-area-inset-top) + 52px));
   }
 
   .smoke-banner,
   .shield-banner,
-  .catch-banner,
+  .silence-banner,
   .cradle-banner {
     font-size: 0.78rem;
     padding: 4px 12px;
@@ -1840,11 +1844,46 @@ body {
     font-size: 0.96rem;
   }
 
-  .skill-btn {
-    width: 68px;
-    height: 64px;
+  .right-action-cluster {
+    width: 268px;
+    height: 204px;
+  }
+
+  .right-action-cluster .fire-btn {
+    right: 26px;
+    bottom: 16px;
+    width: 82px;
+    height: 82px;
+    touch-action: none;
+  }
+
+  .right-action-cluster .skill-btn {
+    width: 64px;
+    height: 60px;
     border-radius: 14px;
     touch-action: none;
+  }
+
+  .right-action-cluster .skill-btn[data-fan-slot="bottom"] {
+    right: 124px;
+    bottom: 16px;
+  }
+
+  .right-action-cluster .skill-btn[data-fan-slot="middle"] {
+    right: 108px;
+    bottom: 90px;
+  }
+
+  .right-action-cluster .skill-btn[data-fan-slot="top"] {
+    right: 32px;
+    bottom: 118px;
+  }
+
+  .right-action-cluster .jump-btn {
+    right: 202px;
+    bottom: 16px;
+    width: 52px;
+    height: 52px;
   }
 
   .skill-key {
@@ -1857,12 +1896,6 @@ body {
 
   .skill-name {
     font-size: 0.62rem;
-  }
-
-  .fire-btn {
-    width: 86px;
-    height: 86px;
-    touch-action: none;
   }
 
   .fire-icon {

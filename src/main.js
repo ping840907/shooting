@@ -1336,9 +1336,13 @@ function animate() {
     }
 
     if (stormActive) {
-      // Overhead bird's-eye camera watching the actual 3D dog storm!
+      // Overhead bird's-eye camera watching the actual 3D dog storm; directional pad nudges the ring center!
       viewmodels.root.visible = false;
       reticle.classList.add('hidden');
+      const input = getMoveInputLocal();
+      if (input.len > 0.05) {
+        weapons.nudgeDogStormCenter(input.right, input.forward, dt);
+      }
       const storm = weapons.getDogStormState();
       const desiredCamPos = new THREE.Vector3(storm.center.x, 7.6, storm.center.z + 3.8);
       camera.position.lerp(desiredCamPos, 1 - Math.exp(-dt * 8));

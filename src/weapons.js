@@ -4,6 +4,7 @@ import { buildCharacterModel, poseCharacter } from './models.js';
 
 const CHALK_COLORS = [0xffffff, 0xffe066, 0xff9aa2, 0x8ce0ff];
 const RAINBOW_COLORS = [0xff595e, 0xffca3a, 0x8ac926, 0x1982c4, 0xff924c];
+const DOG_STORM_SPEED = 27.0;
 
 function intersectSegmentAABB(p0, p1, box, pad = 0.05) {
   const minX = box.min.x - pad;
@@ -1220,7 +1221,7 @@ export class WeaponSystem {
     dir.y = 0;
     if (dir.lengthSq() < 1e-4) dir.set(0, 0, -1);
     dir.normalize();
-    s.vel.copy(dir).multiplyScalar(13.5);
+    s.vel.copy(dir).multiplyScalar(DOG_STORM_SPEED);
     s.yaw = Math.atan2(s.vel.x, s.vel.z);
 
     if (!s.model) {
@@ -1288,6 +1289,26 @@ export class WeaponSystem {
 
   getDogStormState() {
     return this.dogStorm;
+  }
+
+  nudgeDogStormCenter(moveRight, moveForward, dt) {
+    const s = this.dogStorm;
+    if (!s.active) return;
+    const { bounds } = this.classroom;
+    const nudgeSpeed = 2.6;
+    const oldX = s.center.x;
+    const oldZ = s.center.z;
+    const newX = THREE.MathUtils.clamp(oldX + moveRight * nudgeSpeed * dt, bounds.minX + 1.2, bounds.maxX - 1.2);
+    const newZ = THREE.MathUtils.clamp(oldZ - moveForward * nudgeSpeed * dt, bounds.minZ + 1.5, bounds.maxZ - 1.2);
+    const dx = newX - oldX;
+    const dz = newZ - oldZ;
+    s.center.x = newX;
+    s.center.z = newZ;
+    s.targetPt.x += dx;
+    s.targetPt.z += dz;
+    if (s.ringMesh) {
+      s.ringMesh.position.set(newX, 0.06, newZ);
+    }
   }
 
   getPlayerHitPosition() {
@@ -1735,13 +1756,13 @@ export class WeaponSystem {
       this.kaiUltLockTimer = Math.max(0, this.kaiUltLockTimer - dt);
     }
 
-    // Overhead 3D full-body School Dog Storm Ultimate simulation
+    // Overhead 3D full-body School Dog Storm Ultimate simulation (2× speed + sub-stepped collisions)
     if (this.dogStorm.active) {
       const s = this.dogStorm;
       s.timer -= dt;
       s.steerTimer -= dt;
       if (s.steerTimer <= 0) {
-        s.steerTimer = 0.42 + Math.random() * 0.25;
+        s.steerTimer = 0.24 + Math.random() * 0.16;
         this._pickDogStormTarget(s);
       }
 
@@ -1749,14 +1770,43 @@ export class WeaponSystem {
       if (toTgt.lengthSq() < 0.35) {
         this._pickDogStormTarget(s);
       } else {
-        toTgt.normalize().multiplyScalar(13.5);
-        s.vel.lerp(toTgt, 1 - Math.exp(-dt * 9));
-        if (s.vel.lengthSq() > 1) s.vel.setLength(13.5);
+        toTgt.normalize().multiplyScalar(DOG_STORM_SPEED);
+        s.vel.lerp(toTgt, 1 - Math.exp(-dt * 14));
+        if (s.vel.lengthSq() > 1) s.vel.setLength(DOG_STORM_SPEED);
       }
 
-      s.pos.x += s.vel.x * dt;
-      s.pos.z += s.vel.z * dt;
-      this._resolveDogStormObstacles(s);
+      const subSteps = 3;
+      const subDt = dt / subSteps;
+      for (let step = 0; step < subSteps; step++) {
+        s.pos.x += s.vel.x * subDt;
+        s.pos.z += s.vel.z * subDt;
+        this._resolveDogStormObstacles(s);
+
+        // Actual 3D dog model collision damage (blocked by enemy defense skills & directional Kai Cradle!)
+        for (const t of this.targets.targets) {
+          if (t.downTimer > 0) continue;
+          const tPos = this.targets.getWorldCenter(t);
+          const horizDist = Math.hypot(tPos.x - s.pos.x, tPos.z - s.pos.z);
+          if (horizDist < t.hitRadius + 0.52 && Math.abs(tPos.y - 0.6) < 1.8) {
+            const lastAt = s.hitCooldowns.get(t.id) || -9;
+            if (elapsed - lastAt > 0.55) {
+              s.hitCooldowns.set(t.id, elapsed);
+              sound.playDogLick();
+              this._registerTargetHit(
+                t,
+                38,
+                tPos,
+                '暴風撞飛！好癢！',
+                '#ffd166',
+                0,
+                {},
+                new THREE.Vector3(s.pos.x, 0.55, s.pos.z)
+              );
+              this._spawnImpactParticles(tPos, 0xffd166, 8, 3.2, 0.42);
+            }
+          }
+        }
+      }
 
       s.yaw = Math.atan2(s.vel.x, s.vel.z);
       s.model.root.position.set(s.pos.x, 0, s.pos.z);
@@ -1764,44 +1814,20 @@ export class WeaponSystem {
       poseCharacter(s.model, { dt, time: elapsed, phase: 0, walk: 1, pounce: true });
 
       s.swirlMesh.position.set(s.pos.x, 0, s.pos.z);
-      s.swirlMesh.rotation.y += dt * 11;
+      s.swirlMesh.rotation.y += dt * 18;
       if (s.ringMesh) {
+        s.ringMesh.position.set(s.center.x, 0.06, s.center.z);
         s.ringMesh.material.opacity = 0.55 + Math.sin(elapsed * 8) * 0.22;
       }
 
-      if (Math.random() < 0.55) {
+      if (Math.random() < 0.72) {
         this._spawnImpactParticles(
           new THREE.Vector3(s.pos.x + (Math.random() - 0.5) * 0.7, 0.35, s.pos.z + (Math.random() - 0.5) * 0.7),
           Math.random() > 0.5 ? 0xf28496 : 0xffd166,
           1,
-          2.0,
+          2.4,
           0.32
         );
-      }
-
-      // Actual 3D dog model collision damage (blocked by enemy defense skills & directional Kai Cradle!)
-      for (const t of this.targets.targets) {
-        if (t.downTimer > 0) continue;
-        const tPos = this.targets.getWorldCenter(t);
-        const horizDist = Math.hypot(tPos.x - s.pos.x, tPos.z - s.pos.z);
-        if (horizDist < t.hitRadius + 0.52 && Math.abs(tPos.y - 0.6) < 1.8) {
-          const lastAt = s.hitCooldowns.get(t.id) || -9;
-          if (elapsed - lastAt > 0.55) {
-            s.hitCooldowns.set(t.id, elapsed);
-            sound.playDogLick();
-            this._registerTargetHit(
-              t,
-              38,
-              tPos,
-              '暴風撞飛！好癢！',
-              '#ffd166',
-              0,
-              {},
-              new THREE.Vector3(s.pos.x, 0.55, s.pos.z)
-            );
-            this._spawnImpactParticles(tPos, 0xffd166, 8, 3.2, 0.42);
-          }
-        }
       }
 
       if (s.timer <= 0) {
