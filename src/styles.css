@@ -1513,6 +1513,45 @@ body {
   cursor: not-allowed;
 }
 
+.skill-btn.is-silenced,
+.fire-btn.is-silenced {
+  opacity: 0.82;
+  filter: saturate(0.45);
+  border-color: #a855f7 !important;
+  box-shadow: 0 0 0 3px rgba(168, 85, 247, 0.48), 3px 3px 0 #4c1d95 !important;
+  background: linear-gradient(155deg, rgba(88, 28, 135, 0.88), rgba(49, 16, 82, 0.92)) !important;
+  color: #f3e8ff !important;
+  cursor: not-allowed;
+}
+
+.skill-btn.is-silenced::after,
+.fire-btn.is-silenced::after {
+  content: '🚫';
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.65rem;
+  background: rgba(59, 7, 100, 0.36);
+  border-radius: inherit;
+  pointer-events: none;
+  text-shadow: 0 2px 6px rgba(0, 0, 0, 0.65);
+  animation: silenceSealPulse 0.65s ease-in-out infinite;
+}
+
+.compact-skill-chip.is-silenced {
+  border-color: #c084fc !important;
+  background: rgba(88, 28, 135, 0.88) !important;
+  color: #f3e8ff !important;
+  box-shadow: 0 0 10px rgba(168, 85, 247, 0.65);
+}
+
+@keyframes silenceSealPulse {
+  0%, 100% { transform: scale(0.95); opacity: 0.88; }
+  50% { transform: scale(1.1); opacity: 1; }
+}
+
 .skill-key {
   position: absolute;
   top: 5px;

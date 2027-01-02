@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { buildCharacterModel, poseCharacter, setCharacterFlash } from './models.js';
-import { createGuardVisual } from './targets.js';
+import { createGuardVisual, createSilenceVisual, updateSilenceVisual } from './targets.js';
 
 const CHAR_BADGE_COLORS = {
   kai: '#ea5b2b',
@@ -142,15 +142,7 @@ export class RemotePlayerManager {
     bodyPivot.add(markOutline);
 
     const guardMesh = createGuardVisual(safeKind, model);
-
-    const silenceMesh = new THREE.Mesh(
-      new THREE.TorusGeometry(0.42, 0.045, 8, 20),
-      new THREE.MeshBasicMaterial({ color: 0xc084fc, transparent: true, opacity: 0.92 })
-    );
-    silenceMesh.rotation.x = Math.PI / 2;
-    silenceMesh.position.set(0, model.height + 0.56, 0);
-    silenceMesh.visible = false;
-
+    const silenceMesh = createSilenceVisual(model);
     const stormSwirl = createStormSwirl();
 
     const nameplate = createNameplateSprite(name, CHAR_BADGE_COLORS[safeKind]);
@@ -249,7 +241,15 @@ export class RemotePlayerManager {
         stormCenter: Array.isArray(msg.stormCenter) ? msg.stormCenter : null,
         goalPos: new THREE.Vector3(msg.x ?? 0, msg.y ?? 0, msg.z ?? 5),
         goalYaw: msg.yaw ?? Math.PI,
+        goalPitch: typeof msg.pitch === 'number' ? msg.pitch : 0,
+        curPitch: typeof msg.pitch === 'number' ? msg.pitch : 0,
         walkSpeed: msg.speed ?? 0,
+        charge: typeof msg.charge === 'number' ? msg.charge : 0,
+        action: typeof msg.action === 'string' ? msg.action : null,
+        actionP: typeof msg.actionP === 'number' ? msg.actionP : -1,
+        fxAction: null,
+        fxActionT: 0,
+        fxActionDur: 0,
         pounce: Boolean(msg.pounce),
         storm: Boolean(msg.storm),
         guard: msg.guard || null,
@@ -268,7 +268,11 @@ export class RemotePlayerManager {
     rp.lastSeenAt = now;
     rp.goalPos.set(msg.x ?? rp.goalPos.x, msg.y ?? rp.goalPos.y, msg.z ?? rp.goalPos.z);
     if (typeof msg.yaw === 'number') rp.goalYaw = msg.yaw;
+    if (typeof msg.pitch === 'number') rp.goalPitch = msg.pitch;
     rp.walkSpeed = msg.speed ?? 0;
+    rp.charge = typeof msg.charge === 'number' ? msg.charge : 0;
+    rp.action = typeof msg.action === 'string' ? msg.action : null;
+    rp.actionP = typeof msg.actionP === 'number' ? msg.actionP : -1;
     rp.pounce = Boolean(msg.pounce);
     rp.storm = Boolean(msg.storm);
     rp.stormCenter = Array.isArray(msg.stormCenter) ? msg.stormCenter : null;
@@ -316,6 +320,29 @@ export class RemotePlayerManager {
     }
   }
 
+  triggerActionFromFx(peerId, fxKind) {
+    const rp = this.players.get(peerId);
+    if (!rp || !fxKind) return;
+    const map = {
+      rubber_shot: { action: 'primary', dur: 0.36 },
+      rubber_burst: { action: 'fan', dur: 0.5 },
+      megaball: { action: 'megaball', dur: 0.62 },
+      chalk_shot: { action: 'primary', dur: 0.38 },
+      eraser_throw: { action: 'eraser', dur: 0.62 },
+      barrier: { action: 'barrier', dur: 0.55 },
+      smoke_ult: { action: 'smoke_ult', dur: 0.68 },
+      finger_shot: { action: 'primary', dur: 0.3 },
+      paper_plane: { action: 'paper_plane', dur: 0.65 },
+      dog_lick: { action: 'primary', dur: 0.42 },
+      dog_tailwhip: { action: 'tailwhip', dur: 0.55 },
+    };
+    const spec = map[fxKind];
+    if (!spec) return;
+    rp.fxAction = spec.action;
+    rp.fxActionT = 0;
+    rp.fxActionDur = spec.dur;
+  }
+
   removePlayer(peerId) {
     const rp = this.players.get(peerId);
     if (!rp) return;
@@ -347,11 +374,12 @@ export class RemotePlayerManager {
       const t = rp.target;
       const b = rp.bundle;
 
-      // Smooth position & yaw interpolation
+      // Smooth position, yaw & head pitch interpolation
       t.pivot.position.lerp(rp.goalPos, kPos);
       let diff = rp.goalYaw - t.pivot.rotation.y;
       diff = Math.atan2(Math.sin(diff), Math.cos(diff));
       t.pivot.rotation.y += diff * kYaw;
+      rp.curPitch += (rp.goalPitch - rp.curPitch) * kYaw;
 
       // Guard visual & hit-check state (Kai front-only Cradle or Bang Air Shield)
       t.guardKind = rp.guard === 'cradle' || rp.guard === 'shield' ? rp.guard : null;
@@ -362,12 +390,12 @@ export class RemotePlayerManager {
         b.guardMesh.scale.setScalar(1 + Math.sin(elapsed * 8) * 0.02);
       }
 
-      // Silence status ring (combine remote self-reported silence & local feedback timer)
+      // Silence status visual (combine remote self-reported silence & local feedback timer)
       if (t.silenceTimer > 0) t.silenceTimer = Math.max(0, t.silenceTimer - dt);
       const showSilence = rp.silenced || t.silenceTimer > 0;
       b.silenceMesh.visible = showSilence;
       if (showSilence) {
-        b.silenceMesh.rotation.z = elapsed * 5.0;
+        updateSilenceVisual(b.silenceMesh, elapsed);
       }
 
       // Chalk mark outline (visible through chalk smoke!)
@@ -399,15 +427,33 @@ export class RemotePlayerManager {
       t.downTimer = 0;
       t.vibe = t.maxVibe;
 
+      // Advance FX-triggered local playback timer for snappy cast animations
+      let activeAction = rp.storm ? 'storm' : rp.action;
+      let activeActionP = rp.storm ? 0.5 : rp.actionP;
+      if (rp.fxAction) {
+        rp.fxActionT += dt;
+        if (rp.fxActionT >= rp.fxActionDur) {
+          rp.fxAction = null;
+        } else if (!activeAction || activeAction === 'primary') {
+          activeAction = rp.fxAction;
+          activeActionP = Math.min(1, rp.fxActionT / Math.max(0.05, rp.fxActionDur));
+        }
+      }
+
       const walkAmt = rp.storm ? 1 : Math.min(1, rp.walkSpeed / 4.2);
       poseCharacter(b.model, {
         dt,
         time: elapsed,
         phase: rp.phase,
         walk: walkAmt,
+        pitch: rp.curPitch,
+        charge: rp.charge,
+        action: activeAction,
+        actionP: activeActionP,
         throwP: rp.throwP,
         guard: t.guardKind,
         pounce: rp.pounce || rp.storm,
+        silenced: showSilence,
         flinch: flashOn ? 0.9 : 0,
         down: false,
       });

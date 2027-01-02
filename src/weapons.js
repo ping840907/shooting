@@ -1977,7 +1977,7 @@ export class WeaponSystem {
       s.yaw = Math.atan2(s.vel.x, s.vel.z);
       s.model.root.position.set(s.pos.x, 0, s.pos.z);
       s.model.root.rotation.y = s.yaw;
-      poseCharacter(s.model, { dt, time: elapsed, phase: 0, walk: 1, pounce: true });
+      poseCharacter(s.model, { dt, time: elapsed, phase: 0, walk: 1, action: 'storm', pounce: true });
 
       s.swirlMesh.position.set(s.pos.x, 0, s.pos.z);
       s.swirlMesh.rotation.y += dt * 18;

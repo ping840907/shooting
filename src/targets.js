@@ -137,6 +137,135 @@ export function createGuardVisual(kind, model) {
 }
 
 // 10 位同學角色靶：每位都是四位主角之一的「分身」，帶有基礎動作（待機／踱步／投擲／受擊／倒下）
+let _silenceBadgeTexture = null;
+function getSilenceBadgeTexture() {
+  if (_silenceBadgeTexture) return _silenceBadgeTexture;
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 72;
+  const ctx = canvas.getContext('2d');
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+  const x = 10;
+  const y = 8;
+  const w = 236;
+  const h = 50;
+  const r = 24;
+  const roundRect = (ox, oy) => {
+    ctx.beginPath();
+    ctx.moveTo(x + r + ox, y + oy);
+    ctx.lineTo(x + w - r + ox, y + oy);
+    ctx.quadraticCurveTo(x + w + ox, y + oy, x + w + ox, y + r + oy);
+    ctx.lineTo(x + w + ox, y + h - r + oy);
+    ctx.quadraticCurveTo(x + w + ox, y + h + oy, x + w - r + ox, y + h + oy);
+    ctx.lineTo(x + r + ox, y + h + oy);
+    ctx.quadraticCurveTo(x + ox, y + h + oy, x + ox, y + h - r + oy);
+    ctx.lineTo(x + ox, y + r + oy);
+    ctx.quadraticCurveTo(x + ox, y + oy, x + r + ox, y + oy);
+    ctx.closePath();
+  };
+
+  ctx.fillStyle = '#1f1033';
+  roundRect(4, 4);
+  ctx.fill();
+
+  ctx.fillStyle = '#9333ea';
+  roundRect(0, 0);
+  ctx.fill();
+  ctx.lineWidth = 5;
+  ctx.strokeStyle = '#fde047';
+  ctx.stroke();
+
+  ctx.fillStyle = '#ffffff';
+  ctx.font = '900 28px "Noto Sans TC", system-ui, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('🚫 封技中！', 128, 34);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  _silenceBadgeTexture = tex;
+  return tex;
+}
+
+export function createSilenceVisual(model) {
+  const group = new THREE.Group();
+  const h = model.height;
+
+  // 1) Rotating purple prohibition halo + slash + 3 orbiting dizzy stars above head
+  const halo = new THREE.Group();
+  halo.position.set(0, h + 0.34, 0);
+
+  const ringMat = new THREE.MeshBasicMaterial({ color: 0xc084fc, transparent: true, opacity: 0.94 });
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(0.44, 0.045, 8, 24), ringMat);
+  ring.rotation.x = Math.PI / 2;
+  halo.add(ring);
+
+  const slash = new THREE.Mesh(
+    new THREE.BoxGeometry(0.84, 0.055, 0.055),
+    new THREE.MeshBasicMaterial({ color: 0xfde047 })
+  );
+  slash.rotation.y = Math.PI / 4;
+  halo.add(slash);
+
+  const starGeo = new THREE.OctahedronGeometry(0.085, 0);
+  const starMat = new THREE.MeshBasicMaterial({ color: 0xfde047 });
+  for (let i = 0; i < 3; i++) {
+    const a = (i * Math.PI * 2) / 3;
+    const star = new THREE.Mesh(starGeo, starMat);
+    star.position.set(Math.cos(a) * 0.56, 0.04, Math.sin(a) * 0.56);
+    halo.add(star);
+  }
+  group.add(halo);
+
+  // 2) Sweeping purple lock aura around body
+  const auraRing = new THREE.Mesh(
+    new THREE.TorusGeometry(0.56, 0.032, 8, 24),
+    new THREE.MeshBasicMaterial({ color: 0xa855f7, transparent: true, opacity: 0.78 })
+  );
+  auraRing.rotation.x = Math.PI / 2;
+  auraRing.position.set(0, h * 0.5, 0);
+  group.add(auraRing);
+
+  // 3) Always-readable comic sprite badge above nameplate/HP bar
+  const badge = new THREE.Sprite(
+    new THREE.SpriteMaterial({
+      map: getSilenceBadgeTexture(),
+      transparent: true,
+      depthTest: false,
+    })
+  );
+  badge.scale.set(1.28, 0.36, 1);
+  badge.position.set(0, h + 0.84, 0);
+  badge.renderOrder = 28;
+  group.add(badge);
+
+  group.userData = { halo, auraRing, badge, baseHeight: h };
+  group.visible = false;
+  return group;
+}
+
+export function updateSilenceVisual(silenceGroup, elapsed) {
+  if (!silenceGroup || !silenceGroup.visible) return;
+  const { halo, auraRing, badge, baseHeight } = silenceGroup.userData || {};
+  if (halo) {
+    halo.rotation.y = elapsed * 4.8;
+    halo.position.y = baseHeight + 0.34 + Math.sin(elapsed * 7) * 0.05;
+  }
+  if (auraRing) {
+    const sweep = 0.5 + 0.5 * Math.sin(elapsed * 6.5);
+    auraRing.position.y = 0.2 + sweep * (baseHeight * 0.78);
+    auraRing.rotation.z = -elapsed * 3.5;
+    const s = 0.92 + Math.sin(elapsed * 10) * 0.12;
+    auraRing.scale.set(s, s, 1);
+  }
+  if (badge) {
+    const pop = 1 + Math.sin(elapsed * 9) * 0.08;
+    badge.scale.set(1.28 * pop, 0.36 * pop, 1);
+    badge.position.y = baseHeight + 0.84 + Math.sin(elapsed * 5.5) * 0.04;
+  }
+}
+
 const CLASSMATE_ROSTER = [
   { kind: 'kai', variant: 0, name: '橡皮筋小凱', line: '算你贏啦！' },
   { kind: 'chalky', variant: 0, name: '值日生小粉', line: '霧裡不算啦！' },
@@ -335,14 +464,8 @@ export class TargetManager {
       const guardMesh = createGuardVisual(style.kind, model);
       pivot.add(guardMesh);
 
-      // Silence / skill-lock status ring (shown when hit by Dog's Tail Whip)
-      const silenceMesh = new THREE.Mesh(
-        new THREE.TorusGeometry(0.42, 0.045, 8, 20),
-        new THREE.MeshBasicMaterial({ color: 0xc084fc, transparent: true, opacity: 0.92 })
-      );
-      silenceMesh.rotation.x = Math.PI / 2;
-      silenceMesh.position.set(0, model.height + 0.56, 0);
-      silenceMesh.visible = false;
+      // Silence / skill-lock status visual (shown when hit by Dog's Tail Whip)
+      const silenceMesh = createSilenceVisual(model);
       pivot.add(silenceMesh);
 
       this.scene.add(pivot);
@@ -748,7 +871,7 @@ export class TargetManager {
         if (t.silenceMesh) {
           t.silenceMesh.visible = t.silenceTimer > 0 && !isDown;
           if (t.silenceMesh.visible) {
-            t.silenceMesh.rotation.z = elapsed * 5.0;
+            updateSilenceVisual(t.silenceMesh, elapsed);
           }
         }
 
@@ -826,15 +949,22 @@ export class TargetManager {
           t.guardMesh.scale.setScalar(pulse);
         }
 
-        // 各種動作的姿勢參數
+        // 各種動作的姿勢參數 + 抬頭低頭視角
         let throwP = -1;
+        let actionId = null;
+        let actionP = -1;
         if (act) {
+          actionId = act.id;
+          actionP = Math.min(1, act.t / Math.max(0.05, act.dur));
           if (act.id === 'primary' || act.id === 'fan' || act.id === 'eraser' || act.id === 'tailwhip') {
-            throwP = Math.min(1, act.t / act.dur);
+            throwP = actionP;
           } else if (act.id === 'rapid' && act.t > 0.15 && act.t < act.dur - 0.05) {
             throwP = ((act.t - 0.15) % 0.27) / 0.27;
           }
         }
+        const horizDist = Math.max(0.5, Math.hypot(playerPos.x - t.pivot.position.x, playerPos.z - t.pivot.position.z));
+        const eyeY = t.pivot.position.y + m.height * 0.84;
+        const lookPitch = isDown ? 0 : THREE.MathUtils.clamp(Math.atan2(playerPos.y - eyeY, horizDist), -0.9, 0.9);
 
         // 倒下／起身
         const kFall = 1 - Math.exp(-dt * 9);
@@ -856,9 +986,13 @@ export class TargetManager {
           time: elapsed,
           phase: t.phase,
           walk: t.walkAmt,
+          pitch: lookPitch,
+          action: actionId,
+          actionP,
           throwP,
           guard: act && act.id === 'barrier' ? 'barrier' : t.guardKind,
           pounce: dashing,
+          silenced: t.silenceTimer > 0,
           flinch: Math.min(1, Math.max(0, t.flashTimer) / 0.16),
           down: isDown,
         });

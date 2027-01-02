@@ -444,46 +444,135 @@ function approach(obj, key, target, k) {
 const ease = (t) => t * t * (3 - 2 * t);
 
 /**
- * state: { dt, time, phase, walk(0..1), throwP(-1 或 0..1), flinch(0..1), down(bool) }
+ * state: {
+ *   dt, time, phase, walk(0..1),
+ *   pitch(radians, +up / -down),
+ *   charge(0..1, Kai rubber-band charge),
+ *   action(null | 'primary' | 'fan' | 'megaball' | 'eraser' | 'barrier' | 'smoke_ult' | 'rapid' | 'paper_plane' | 'tailwhip' | 'pounce' | 'storm'),
+ *   actionP(0..1),
+ *   throwP(-1 或 0..1, legacy fallback),
+ *   guard(null | 'cradle' | 'barrier' | 'shield' | 'catch'),
+ *   pounce(bool),
+ *   silenced(bool),
+ *   flinch(0..1),
+ *   down(bool)
+ * }
  */
 export function poseCharacter(model, state) {
-  const { dt, time, phase = 0, walk = 0, throwP = -1, flinch = 0, down = false, guard = null, pounce = false } = state;
+  const {
+    dt,
+    time,
+    phase = 0,
+    walk = 0,
+    pitch = 0,
+    charge = 0,
+    action = null,
+    actionP = -1,
+    throwP = -1,
+    flinch = 0,
+    down = false,
+    guard = null,
+    pounce = false,
+    silenced = false,
+  } = state;
   const k = 1 - Math.exp(-dt * 14);
+  const kFast = Math.min(1, 1 - Math.exp(-dt * 24));
   const r = model.rig;
   const cyc = time * 9 + phase;
   const sw = Math.sin(cyc) * 0.6 * walk;
+  const actP = actionP >= 0 ? Math.min(1, Math.max(0, actionP)) : -1;
 
   if (model.kind === 'dog') {
-    const sw4 = Math.sin(time * 11 + phase) * 0.7 * walk;
-    const legTargets = down ? [-1.1, 0.9, -0.8, 1.2] : pounce ? [-1.25, -1.25, 1.0, 1.0] : [sw4, -sw4, -sw4, sw4];
-    approach(r.body.rotation, 'x', pounce ? -0.35 : 0, k);
+    const isStorm = action === 'storm';
+    const isTailWhip = action === 'tailwhip' && actP >= 0;
+    const isLick = action === 'primary' && actP >= 0;
+    const isPounce = pounce || action === 'pounce';
+
+    const gallopFreq = isStorm ? 22 : 11;
+    const sw4 = Math.sin(time * gallopFreq + phase) * (isStorm ? 0.95 : 0.7) * (isStorm ? 1 : walk);
+    const legTargets = down
+      ? [-1.1, 0.9, -0.8, 1.2]
+      : isPounce
+        ? [-1.3, -1.3, 1.05, 1.05]
+        : [sw4, -sw4, -sw4, sw4];
+
+    // Tail whip 360° body spin
+    let bodyYaw = 0;
+    let bodyPitch = isPounce ? -0.35 : 0;
+    if (isTailWhip) {
+      const spinPhase = THREE.MathUtils.clamp((actP - 0.1) / 0.75, 0, 1);
+      bodyYaw = ease(spinPhase) * Math.PI * 2;
+      bodyPitch = 0.12 * Math.sin(actP * Math.PI);
+    } else if (isLick) {
+      bodyPitch = 0.22 * Math.sin(actP * Math.PI);
+    } else if (isStorm) {
+      bodyPitch = -0.22;
+    }
+
+    approach(r.body.rotation, 'x', down ? 0 : bodyPitch, isTailWhip ? kFast : k);
+    if (isTailWhip) {
+      r.body.rotation.y = bodyYaw;
+    } else {
+      approach(r.body.rotation, 'y', 0, k);
+    }
     r.legs.forEach((l, i) => approach(l.rotation, 'x', legTargets[i], k));
-    const bob = down ? 0 : Math.abs(Math.sin(time * 11 + phase)) * 0.03 * walk + Math.sin(time * 2.4 + phase) * 0.006;
-    r.body.position.y = 0.42 + bob;
-    // 尾巴狂甩
-    const wag = down ? 0 : Math.sin(time * (8 + walk * 6) + phase) * 0.55;
-    approach(r.tail.rotation, 'y', wag, 0.5);
-    approach(r.tail.rotation, 'x', down ? 0.4 : -0.6, k);
+    const hop = isLick ? Math.sin(actP * Math.PI) * 0.08 : isTailWhip ? Math.sin(actP * Math.PI) * 0.12 : 0;
+    const bob = down ? 0 : Math.abs(Math.sin(time * gallopFreq + phase)) * 0.03 * (isStorm ? 1 : walk) + Math.sin(time * 2.4 + phase) * 0.006;
+    r.body.position.y = 0.42 + bob + hop;
+
+    // Tail wag (violent whip during tailwhip, helicopter during storm)
+    const wag = down
+      ? 0
+      : isTailWhip
+        ? Math.sin(actP * Math.PI * 6) * 1.25
+        : isStorm
+          ? Math.sin(time * 28 + phase) * 1.05
+          : Math.sin(time * (8 + walk * 6) + phase) * 0.55;
+    approach(r.tail.rotation, 'y', wag, isTailWhip || isStorm ? 0.85 : 0.5);
+    approach(r.tail.rotation, 'x', down ? 0.4 : isTailWhip ? -1.05 : -0.6, kFast);
+    const tailScale = isTailWhip ? 1.45 : isStorm ? 1.2 : 1.0;
+    approach(r.tail.scale, 'x', tailScale, kFast);
+    approach(r.tail.scale, 'y', tailScale, kFast);
+    approach(r.tail.scale, 'z', tailScale, kFast);
+
     r.ears.forEach((e, i) => {
-      const flap = down ? 0 : Math.sin(time * 4 + i) * 0.12 + walk * Math.sin(time * 11 + i) * 0.2;
+      const flap = down
+        ? 0
+        : isStorm || isPounce
+          ? 0.32
+          : Math.sin(time * 4 + i) * 0.12 + walk * Math.sin(time * 11 + i) * 0.2;
       approach(e.rotation, 'z', e.userData.base + flap * (i === 0 ? -1 : 1), k);
     });
-    // 喘氣的舌頭
-    r.tongue.scale.set(1, 1, down ? 1.4 : guard === 'catch' ? 1.9 : 1 + Math.max(0, Math.sin(time * 9 + phase)) * 0.35);
-    // 吐紙團：抬頭一甩
-    let headX = Math.sin(time * 1.5 + phase) * 0.05;
-    if (throwP >= 0) {
-      headX = throwP < 0.45 ? -0.7 * ease(throwP / 0.45) : -0.7 + 1.1 * ease((throwP - 0.45) / 0.55);
+
+    // Tongue stretches out dramatically during Lick primary attack
+    const tongueZ = down
+      ? 1.4
+      : isLick
+        ? 1.2 + Math.sin(actP * Math.PI) * 1.65
+        : guard === 'catch'
+          ? 1.9
+          : 1 + Math.max(0, Math.sin(time * 9 + phase)) * 0.35;
+    r.tongue.scale.set(isLick ? 1.25 : 1, 1, tongueZ);
+    r.tongue.rotation.y = isLick ? Math.sin(actP * Math.PI * 4) * 0.35 : 0;
+
+    // Head pitch (look up/down) + action accents + dizzy wobble when silenced
+    const clampedPitch = THREE.MathUtils.clamp(pitch, -0.85, 0.85);
+    let headX = -clampedPitch * 0.85 + Math.sin(time * 1.5 + phase) * 0.04;
+    if (isLick) {
+      headX += -0.25 + Math.sin(actP * Math.PI) * 0.65;
+    } else if (throwP >= 0) {
+      headX += throwP < 0.45 ? -0.6 * ease(throwP / 0.45) : -0.6 + 0.95 * ease((throwP - 0.45) / 0.55);
     }
-    headX += -flinch * 0.5;
+    headX += -flinch * 0.45;
     if (guard === 'catch') headX = -0.55 + Math.sin(time * 6) * 0.08;
-    if (pounce) headX = -0.3;
+    if (isPounce) headX = -0.3 - clampedPitch * 0.35;
     approach(r.head.rotation, 'x', down ? 0.3 : headX, k);
-    approach(r.head.rotation, 'y', down ? 0 : Math.sin(time * 0.9 + phase) * 0.18 * (1 - walk), k);
+    approach(r.head.rotation, 'y', down ? 0 : (silenced ? Math.sin(time * 7) * 0.25 : Math.sin(time * 0.9 + phase) * 0.14 * (1 - walk)), k);
+    approach(r.head.rotation, 'z', down ? 0 : (silenced ? Math.sin(time * 9) * 0.22 : 0), k);
     return;
   }
 
-  // ---- 人形 ----
+  // ---- 人形（阿凱／小粉／小翔）----
   const armBaseR = r.armR.userData.base;
   const armBaseL = r.armL.userData.base;
   const isBang = model.kind === 'bang';
@@ -498,61 +587,231 @@ export function poseCharacter(model, state) {
     approach(r.legR.rotation, 'x', 0.1, k);
     approach(r.legR.rotation, 'z', -0.3, k);
     approach(r.head.rotation, 'x', 0.2, k);
+    approach(r.head.rotation, 'z', 0, k);
     approach(r.torso.rotation, 'x', 0, k);
+    approach(r.torso.rotation, 'y', 0, k);
     return;
   }
+
+  // 視角抬頭／低頭（pitch > 0 抬頭看上方 -> rotation.x 負值；pitch < 0 低頭看下方 -> rotation.x 正值）
+  const clampedPitch = THREE.MathUtils.clamp(pitch, -1.15, 1.15);
+  const headPitchX = -clampedPitch * 0.82;
+  const torsoPitchX = -clampedPitch * 0.2;
 
   // 腿：走路擺動
   approach(r.legL.rotation, 'x', sw, k);
   approach(r.legR.rotation, 'x', -sw, k);
   approach(r.legL.rotation, 'z', 0, k);
   approach(r.legR.rotation, 'z', 0, k);
-  model.root.position.y = Math.abs(Math.sin(cyc)) * 0.035 * walk;
 
-  // 軀幹呼吸
-  r.torso.scale.y = 1 + Math.sin(time * 2.2 + phase) * 0.015;
-  approach(r.torso.rotation, 'x', -0.25 * flinch, k);
+  let extraLift = 0;
+  let torsoX = torsoPitchX - 0.25 * flinch;
+  let torsoY = 0;
   const sway = Math.sin(time * 1.6 + phase) * 0.04;
+
+  // 預設待機／走路手臂角度
+  let armLx = armBaseL.x - sw * 0.8 + sway;
+  let armLz = armBaseL.z + flinch * 0.5;
+  let armRx = armBaseR.x + (isBang ? -clampedPitch * 0.72 + Math.sin(time * 2 + phase) * 0.04 : sw * 0.8 - sway);
+  let armRz = armBaseR.z - flinch * 0.5;
+  let armK = k;
 
   // 防禦類技能的雙臂姿勢（翻花繩／粉筆結界／空氣盾）
   const guardPose = {
-    cradle: { x: -1.25, z: 0.75 },
+    cradle: { x: -1.32 - clampedPitch * 0.55, z: 0.65 },
     barrier: { x: -1.55, z: 0.12 },
-    shield: { x: -2.7, z: 0.3 },
+    shield: { x: -2.45, z: 0.42 },
   }[guard];
 
-  // 左手
-  approach(r.armL.rotation, 'x', guardPose ? guardPose.x : armBaseL.x - sw * 0.8 + sway, k);
-  approach(r.armL.rotation, 'z', guardPose ? guardPose.z : armBaseL.z + flinch * 0.5, k);
-
-  // 右手：待機 / 走路 / 投擲或手指槍後座
-  let armRx = armBaseR.x + (isBang ? Math.sin(time * 2 + phase) * 0.04 : sw * 0.8 - sway);
-  if (throwP >= 0) {
+  if (guardPose) {
+    armLx = guardPose.x;
+    armLz = guardPose.z;
+    armRx = guardPose.x;
+    armRz = -guardPose.z;
+    if (guard === 'cradle') {
+      const weave = Math.sin(time * 7.5) * 0.09;
+      armLx += weave;
+      armRx -= weave;
+      armLz += Math.cos(time * 7.5) * 0.06;
+      armRz -= Math.cos(time * 7.5) * 0.06;
+    } else if (guard === 'barrier') {
+      armLx += Math.sin(time * 9) * 0.14;
+      armRx -= Math.sin(time * 9) * 0.14;
+    } else if (guard === 'shield') {
+      const pulse = Math.sin(time * 6) * 0.08;
+      armLz += pulse;
+      armRz -= pulse;
+      torsoX -= 0.1;
+    }
+  } else if (charge > 0.02 && model.kind === 'kai') {
+    // 阿凱：雙手拉開蓄力橡皮筋（左手前伸瞄準、右手拉向臉側）
+    const c = Math.min(1, charge);
+    armLx = -1.42 - clampedPitch * 0.68;
+    armLz = 0.22 + c * 0.26;
+    armRx = -1.48 - clampedPitch * 0.55 + c * 0.72;
+    armRz = -0.32 - c * 0.34;
+    torsoY = -0.26 * c;
+    armK = kFast;
+  } else if (action && actP >= 0) {
+    armK = kFast;
+    if (action === 'primary') {
+      if (model.kind === 'kai') {
+        // 阿凱普攻彈射：左手穩住、右手從拉弓位俐落往前彈放
+        const snap = ease(Math.min(1, actP / 0.38));
+        const settle = actP > 0.38 ? ease((actP - 0.38) / 0.62) : 0;
+        armLx = THREE.MathUtils.lerp(-1.42 - clampedPitch * 0.65, armBaseL.x, settle);
+        armLz = THREE.MathUtils.lerp(0.35, armBaseL.z, settle);
+        armRx = THREE.MathUtils.lerp(-0.85, -1.62 - clampedPitch * 0.65, snap) + settle * 0.55;
+        armRz = THREE.MathUtils.lerp(-0.52, -0.08, snap);
+        torsoY = (1 - snap) * -0.22;
+      } else if (model.kind === 'chalky') {
+        // 小粉丟粉筆：快速右臂側甩投出
+        if (actP < 0.35) {
+          const p = ease(actP / 0.35);
+          armRx = THREE.MathUtils.lerp(armBaseR.x, 0.95, p);
+          armRz = THREE.MathUtils.lerp(armBaseR.z, -0.45, p);
+          torsoY = -0.32 * p;
+        } else {
+          const p = ease((actP - 0.35) / 0.65);
+          armRx = THREE.MathUtils.lerp(0.95, -1.85 - clampedPitch * 0.55, p);
+          armRz = THREE.MathUtils.lerp(-0.45, 0.08, p);
+          torsoY = THREE.MathUtils.lerp(-0.32, 0.24, p);
+        }
+        armLx = -0.45;
+        armLz = 0.42;
+      } else if (model.kind === 'bang') {
+        // 小翔手指槍「砰！」：右臂上揚後座 + 帥氣側身
+        const kick = Math.sin(actP * Math.PI);
+        armRx = armBaseR.x - clampedPitch * 0.72 - 0.65 * kick;
+        armRz = -0.06;
+        armLx = 0.28;
+        armLz = 0.38 + kick * 0.14;
+        torsoY = -0.18 * kick;
+      }
+    } else if (action === 'fan') {
+      // 阿凱技能1：五指齊射（雙掌向前大張一口氣放出）
+      const thrust = Math.sin(actP * Math.PI);
+      armLx = -1.58 - clampedPitch * 0.62;
+      armRx = -1.58 - clampedPitch * 0.62;
+      armLz = 0.2 + thrust * 0.68;
+      armRz = -0.2 - thrust * 0.68;
+      torsoX += 0.22 * thrust;
+    } else if (action === 'megaball') {
+      // 阿凱絕招：橡皮筋大球（雙手高舉過頭猛力砸投）
+      if (actP < 0.42) {
+        const p = ease(actP / 0.42);
+        armLx = THREE.MathUtils.lerp(armBaseL.x, -2.85, p);
+        armRx = THREE.MathUtils.lerp(armBaseR.x, -2.85, p);
+        armLz = 0.28;
+        armRz = -0.28;
+        torsoX -= 0.26 * p;
+        extraLift = 0.06 * p;
+      } else {
+        const p = ease((actP - 0.42) / 0.58);
+        armLx = THREE.MathUtils.lerp(-2.85, -0.75 - clampedPitch * 0.4, p);
+        armRx = THREE.MathUtils.lerp(-2.85, -0.75 - clampedPitch * 0.4, p);
+        armLz = 0.38;
+        armRz = -0.38;
+        torsoX += THREE.MathUtils.lerp(-0.26, 0.32, p);
+      }
+    } else if (action === 'eraser') {
+      // 小粉技能1：板擦爆彈（高舉過頭重砸拋出）
+      if (actP < 0.4) {
+        const p = ease(actP / 0.4);
+        armRx = THREE.MathUtils.lerp(armBaseR.x, -2.75, p);
+        armRz = -0.25;
+        armLx = -0.75 * p;
+        armLz = 0.55 * p;
+        torsoX -= 0.22 * p;
+        torsoY = -0.28 * p;
+      } else {
+        const p = ease((actP - 0.4) / 0.6);
+        armRx = THREE.MathUtils.lerp(-2.75, -0.55 - clampedPitch * 0.45, p);
+        armRz = 0.1;
+        armLx = 0.35 * p;
+        armLz = 0.45;
+        torsoX += THREE.MathUtils.lerp(-0.22, 0.3, p);
+        torsoY = THREE.MathUtils.lerp(-0.28, 0.3, p);
+      }
+    } else if (action === 'barrier') {
+      // 小粉技能2：粉筆結界（雙手在身前水平拉開畫出結界線）
+      const sweep = ease(Math.min(1, actP / 0.78));
+      armLx = -1.52 - clampedPitch * 0.35;
+      armRx = -1.52 - clampedPitch * 0.35;
+      armLz = THREE.MathUtils.lerp(0.05, 0.92, sweep);
+      armRz = THREE.MathUtils.lerp(-0.05, -0.92, sweep);
+      torsoX += 0.16 * Math.sin(actP * Math.PI);
+    } else if (action === 'smoke_ult') {
+      // 小粉絕招：板擦大風暴（高舉雙手連續猛拍板擦）
+      const clap = Math.abs(Math.sin(actP * Math.PI * 3));
+      armLx = -2.55;
+      armRx = -2.55;
+      armLz = 0.08 + clap * 0.58;
+      armRz = -0.08 - clap * 0.58;
+      extraLift = Math.sin(actP * Math.PI) * 0.14;
+      torsoX -= 0.14 * Math.sin(actP * Math.PI);
+    } else if (action === 'rapid') {
+      // 小翔技能1：雙指連發（左右手交替高速指槍後座）
+      const beat = Math.sin(time * 28);
+      armRx = -1.42 - clampedPitch * 0.72 - Math.max(0, beat) * 0.48;
+      armLx = -1.42 - clampedPitch * 0.72 - Math.max(0, -beat) * 0.48;
+      armRz = -0.14;
+      armLz = 0.14;
+      torsoY = beat * 0.14;
+      torsoX += 0.1;
+    } else if (action === 'paper_plane') {
+      // 小翔絕招：紙飛機轟炸（後拉蓄勢再高拋放飛）
+      if (actP < 0.38) {
+        const p = ease(actP / 0.38);
+        armRx = THREE.MathUtils.lerp(armBaseR.x, 0.85, p);
+        armRz = -0.42;
+        armLx = -1.25 * p;
+        armLz = 0.32;
+        torsoY = -0.35 * p;
+        torsoX -= 0.18 * p;
+      } else {
+        const p = ease((actP - 0.38) / 0.62);
+        armRx = THREE.MathUtils.lerp(0.85, -2.2 - clampedPitch * 0.5, p);
+        armRz = -0.1;
+        armLx = THREE.MathUtils.lerp(-1.25, 0.4, p);
+        armLz = 0.45;
+        torsoY = THREE.MathUtils.lerp(-0.35, 0.25, p);
+        torsoX += THREE.MathUtils.lerp(-0.18, 0.14, p);
+      }
+    }
+  } else if (throwP >= 0) {
+    // 兼容舊版通用投擲進度
+    armK = Math.min(1, k * 2.4);
     if (isBang) {
-      // 手指槍：砰！往上後座再回位
-      armRx = armBaseR.x - 0.55 * Math.sin(Math.min(1, throwP) * Math.PI);
+      armRx = armBaseR.x - clampedPitch * 0.72 - 0.55 * Math.sin(Math.min(1, throwP) * Math.PI);
     } else if (throwP < 0.5) {
-      armRx = THREE.MathUtils.lerp(armBaseR.x, 1.0, ease(throwP / 0.5)); // 向後蓄勢
+      armRx = THREE.MathUtils.lerp(armBaseR.x, 1.0, ease(throwP / 0.5));
     } else {
-      armRx = THREE.MathUtils.lerp(1.0, -1.8, ease((throwP - 0.5) / 0.5)); // 往前甩出
+      armRx = THREE.MathUtils.lerp(1.0, -1.8, ease((throwP - 0.5) / 0.5));
     }
   }
-  const armKR = throwP >= 0 ? Math.min(1, k * 2.4) : k;
-  if (guardPose) armRx = guardPose.x;
-  approach(r.armR.rotation, 'x', armRx, armKR);
-  approach(r.armR.rotation, 'z', guardPose ? -guardPose.z : armBaseR.z - flinch * 0.5, k);
-  if (guard === 'barrier') {
-    // 粉筆結界：雙手像在空中畫線
-    r.armL.rotation.x += Math.sin(time * 9) * 0.12;
-    r.armR.rotation.x -= Math.sin(time * 9) * 0.12;
-  }
 
-  // 受擊後仰，平時頭微轉動
-  approach(r.head.rotation, 'x', -0.3 * flinch, k);
-  approach(r.head.rotation, 'y', Math.sin(time * 0.8 + phase) * 0.22 * (1 - walk), k);
+  model.root.position.y = Math.abs(Math.sin(cyc)) * 0.035 * walk + extraLift;
+  r.torso.scale.y = 1 + Math.sin(time * 2.2 + phase) * 0.015;
+  approach(r.torso.rotation, 'x', torsoX, k);
+  approach(r.torso.rotation, 'y', torsoY, kFast);
 
-  // 小翔的圍巾飄動
+  approach(r.armL.rotation, 'x', armLx, armK);
+  approach(r.armL.rotation, 'z', armLz, armK);
+  approach(r.armR.rotation, 'x', armRx, armK);
+  approach(r.armR.rotation, 'z', armRz, armK);
+
+  // 頭部抬頭／低頭 + 受擊後仰 + 被封技時的暈眩左右晃動
+  const headX = headPitchX - 0.3 * flinch;
+  const headY = silenced ? Math.sin(time * 7.5) * 0.28 : Math.sin(time * 0.8 + phase) * 0.16 * (1 - walk);
+  const headZ = silenced ? Math.sin(time * 9.5) * 0.22 : 0;
+  approach(r.head.rotation, 'x', headX, kFast);
+  approach(r.head.rotation, 'y', headY, k);
+  approach(r.head.rotation, 'z', headZ, k);
+
+  // 小翔的圍巾飄動（連發或移動時飄動更劇烈）
   if (r.torso.userData.scarfTail) {
-    r.torso.userData.scarfTail.rotation.x = 0.18 + Math.sin(time * 5 + phase) * 0.12 + walk * 0.25;
+    const scarfBoost = action === 'rapid' || action === 'paper_plane' ? 0.32 : 0;
+    r.torso.userData.scarfTail.rotation.x = 0.18 + Math.sin(time * 5 + phase) * 0.12 + walk * 0.25 + scarfBoost;
   }
 }

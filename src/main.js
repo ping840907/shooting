@@ -164,6 +164,7 @@ const state = {
   localHitFlashTimer: 0,
   localMarkedTimer: 0,
   localMoveSpeed: 0,
+  localAnim: { action: null, t: 0, dur: 0 },
   mpSendAccum: 0,
   inputMode: 'touch', // 'touch' | 'keyboard' | 'gamepad'
   jump: { offset: 0, velY: 0, grounded: true },
@@ -377,6 +378,7 @@ const multiplayer = new MultiplayerClient({
     if (weapons) weapons.syncRemoteObjects(`remote:${msg.from}`, msg.barriers, msg.smokes);
   },
   onRemoteFx: (msg) => {
+    if (msg?.from && msg?.kind) remotePlayers.triggerActionFromFx(msg.from, msg.kind);
     if (weapons) weapons.spawnRemoteFx(msg);
   },
   onRemoteLeave: (peerId) => {
@@ -878,11 +880,28 @@ function updateCooldownUI() {
   }
 
   // Visual lock feedback for mutually exclusive primary & skills / silence / dog storm
-  const silencedOrStorm = state.silenceTimer > 0 || weapons.isDogStormActive();
+  const isSilenced = state.silenceTimer > 0;
+  const silencedOrStorm = isSilenced || weapons.isDogStormActive();
   btnFire.classList.toggle('is-locked', isPrimaryLocked());
   btnSkill1.classList.toggle('is-locked', silencedOrStorm);
   btnSkill2.classList.toggle('is-locked', silencedOrStorm);
   btnSkillUlt.classList.toggle('is-locked', silencedOrStorm);
+
+  btnFire.classList.toggle('is-silenced', isSilenced);
+  btnSkill1.classList.toggle('is-silenced', isSilenced);
+  btnSkill2.classList.toggle('is-silenced', isSilenced);
+  btnSkillUlt.classList.toggle('is-silenced', isSilenced);
+  if (compactDef) {
+    compactDef.classList.toggle('is-silenced', isSilenced);
+    compactAtk.classList.toggle('is-silenced', isSilenced);
+    compactUlt.classList.toggle('is-silenced', isSilenced);
+    if (isSilenced) {
+      const rem = `${state.silenceTimer.toFixed(1)}s`;
+      compactDefBadge.textContent = `🚫${rem}`;
+      compactAtkBadge.textContent = `🚫${rem}`;
+      compactUltBadge.textContent = `🚫${rem}`;
+    }
+  }
 }
 
 // ==================== COMBAT ACTIONS ====================
@@ -961,6 +980,12 @@ function startPrimaryAction(source = 'button') {
   }
 }
 
+function triggerLocalAnim(action, dur = 0.45) {
+  state.localAnim.action = action;
+  state.localAnim.t = 0;
+  state.localAnim.dur = dur;
+}
+
 function releasePrimaryAction(source = 'button') {
   state.primaryHeldSources.delete(source);
   if (state.primaryHeldSources.size === 0) {
@@ -976,6 +1001,7 @@ function releasePrimaryAction(source = 'button') {
     if (weapons.isKaiSkillBusy() || state.silenceTimer > 0) return;
     if (state.primaryCd <= 0) {
       state.primaryCd = CHARACTERS.kai.skills.primary.cooldown;
+      triggerLocalAnim('primary', 0.36);
       weapons.fireKaiPrimary(ratio);
     } else {
       // Buffer quick-tap release so it fires the instant the short cooldown finishes
@@ -991,12 +1017,16 @@ function fireInstantPrimary() {
   state.primaryCd = CHARACTERS[char].skills.primary.cooldown;
   if (char === 'kai') {
     cancelKaiCradleWithCooldown(true);
+    triggerLocalAnim('primary', 0.36);
     weapons.fireKaiPrimary(0.08);
   } else if (char === 'chalky') {
+    triggerLocalAnim('primary', 0.38);
     weapons.fireChalkyPrimary();
   } else if (char === 'bang') {
+    triggerLocalAnim('primary', 0.28);
     weapons.fireBangPrimary('right', state.combo, false);
   } else if (char === 'dog') {
+    triggerLocalAnim('primary', 0.42);
     weapons.fireDogPrimary(false);
   }
 }
@@ -1005,7 +1035,7 @@ function castSkill(slot) {
   if (state.mode !== 'playing') return;
   sound.ensureContext();
   if (state.silenceTimer > 0) {
-    showLockHint('🐾 被尾巴掃暈中，暫時無法使用技能！');
+    showLockHint('🚫 被小黃封技中，暫時無法使用技能！');
     return;
   }
   if (weapons.isDogStormActive()) {
@@ -1024,6 +1054,7 @@ function castSkill(slot) {
   if (char === 'dog' && slot === 'skill1') {
     if (state.dog.pounceActive) return;
     interruptPrimary();
+    triggerLocalAnim('pounce', 0.45);
     executeDogPounce();
     return;
   }
@@ -1042,19 +1073,40 @@ function castSkill(slot) {
   interruptPrimary();
 
   if (char === 'kai') {
-    if (slot === 'skill1') weapons.castKaiSkill1();
+    if (slot === 'skill1') {
+      triggerLocalAnim('fan', 0.5);
+      weapons.castKaiSkill1();
+    }
     if (slot === 'skill2') weapons.castKaiSkill2();
-    if (slot === 'ult') weapons.castKaiUlt();
+    if (slot === 'ult') {
+      triggerLocalAnim('megaball', 0.62);
+      weapons.castKaiUlt();
+    }
   } else if (char === 'chalky') {
-    if (slot === 'skill1') weapons.castChalkySkill1();
-    if (slot === 'skill2') weapons.castChalkySkill2();
-    if (slot === 'ult') weapons.castChalkyUlt();
+    if (slot === 'skill1') {
+      triggerLocalAnim('eraser', 0.62);
+      weapons.castChalkySkill1();
+    }
+    if (slot === 'skill2') {
+      triggerLocalAnim('barrier', 0.55);
+      weapons.castChalkySkill2();
+    }
+    if (slot === 'ult') {
+      triggerLocalAnim('smoke_ult', 0.68);
+      weapons.castChalkyUlt();
+    }
   } else if (char === 'bang') {
     if (slot === 'skill1') weapons.castBangSkill1();
     if (slot === 'skill2') weapons.castBangSkill2();
-    if (slot === 'ult') weapons.castBangUlt();
+    if (slot === 'ult') {
+      triggerLocalAnim('paper_plane', 0.65);
+      weapons.castBangUlt();
+    }
   } else if (char === 'dog') {
-    if (slot === 'skill2') weapons.castDogTailWhip();
+    if (slot === 'skill2') {
+      triggerLocalAnim('tailwhip', 0.55);
+      weapons.castDogTailWhip();
+    }
     if (slot === 'ult') {
       state.dog.pounceActive = false;
       state.jump = { offset: 0, velY: 0, grounded: true };
@@ -1836,7 +1888,14 @@ function animate() {
   if (state.silenceTimer > 0) {
     state.silenceTimer = Math.max(0, state.silenceTimer - dt);
   }
-  silenceOverlay.classList.toggle('is-active', state.silenceTimer > 0 && state.mode === 'playing');
+  const showLocalSilence = state.silenceTimer > 0 && state.mode === 'playing';
+  silenceOverlay.classList.toggle('is-active', showLocalSilence);
+  if (showLocalSilence) {
+    const banner = silenceOverlay.querySelector('.silence-banner');
+    if (banner) {
+      banner.textContent = `🚫 技能封鎖中！剩餘 ${state.silenceTimer.toFixed(1)}s（被小黃搖尾巴掃中）`;
+    }
+  }
 
   // Universal 360° player movement + Jump + Dog 3-charge Pounce / Overhead Storm
   if (state.mode === 'playing') {
@@ -1931,11 +1990,22 @@ function animate() {
       dashOverlay.classList.toggle('is-active', inPounce);
     }
 
+    // Advance local 3rd-person cast animation timer
+    if (state.localAnim.action) {
+      state.localAnim.t += dt;
+      if (state.localAnim.t >= state.localAnim.dur) {
+        state.localAnim.action = null;
+        state.localAnim.t = 0;
+        state.localAnim.dur = 0;
+      }
+    }
+
     // Fire buffered Kai quick-tap release the instant cooldown ends (if no Kai skill is active)
     if (state.activeChar === 'kai' && state.kaiQueuedRatio !== null && state.primaryCd <= 0 && !isPrimaryLocked()) {
       const queued = state.kaiQueuedRatio;
       state.kaiQueuedRatio = null;
       state.primaryCd = CHARACTERS.kai.skills.primary.cooldown;
+      triggerLocalAnim('primary', 0.36);
       weapons.fireKaiPrimary(queued);
     }
 
@@ -1972,8 +2042,12 @@ function animate() {
           y: 0,
           z: r2(s.pos.z),
           yaw: r2(s.yaw),
+          pitch: 0,
           char: 'dog',
           speed: 10,
+          charge: 0,
+          action: 'storm',
+          actionP: 0.5,
           pounce: true,
           storm: true,
           stormCenter: [r2(s.center.x), r2(s.center.z), r2(s.radius)],
@@ -1987,13 +2061,25 @@ function animate() {
         const profile = MOVE_PROFILES[state.activeChar] || MOVE_PROFILES.kai;
         const feetY = Math.max(0, camera.position.y - profile.eyeHeight);
         const guard = weapons.isKaiCradleActive() ? 'cradle' : (weapons.isShieldActive() ? 'shield' : null);
+        const chargeAmt = state.activeChar === 'kai' && state.isCharging ? r2(Math.min(1, state.chargeTime / 0.95)) : 0;
+        const isRapid = state.activeChar === 'bang' && weapons.isBangRapidActive();
+        const animAction = isRapid ? 'rapid' : state.localAnim.action;
+        const animP = isRapid
+          ? 0.5
+          : state.localAnim.action && state.localAnim.dur > 0
+            ? r2(Math.min(1, state.localAnim.t / state.localAnim.dur))
+            : -1;
         multiplayer.sendState({
           x: r2(camera.position.x),
           y: r2(feetY),
           z: r2(camera.position.z),
           yaw: r2(aimController.yaw + Math.PI),
+          pitch: r2(aimController.pitch),
           char: state.activeChar,
           speed: r2(state.localMoveSpeed),
+          charge: chargeAmt,
+          action: animAction,
+          actionP: animP,
           pounce: Boolean(state.activeChar === 'dog' && state.dog.pounceActive),
           storm: false,
           guard,
