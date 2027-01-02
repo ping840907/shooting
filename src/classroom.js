@@ -819,11 +819,11 @@ export function buildClassroom(scene) {
   const WX0 = W / 2 - 0.15;
   const WX1 = W / 2 + 0.15;
   const segEdges = [Z_FRONT - 0.3, doorZs[0] - DOOR_HALF, doorZs[0] + DOOR_HALF, doorZs[1] - DOOR_HALF, doorZs[1] + DOOR_HALF, Z_BACK + 0.3];
-  addWallBox(WX0, WX1, 0, H, segEdges[0], segEdges[1], wallCreamMat);
-  addWallBox(WX0, WX1, 0, H, segEdges[2], segEdges[3], wallCreamMat);
-  addWallBox(WX0, WX1, 0, H, segEdges[4], segEdges[5], wallCreamMat);
+  addWallBox(WX0, WX1, 0, H, segEdges[0], segEdges[1], wallCreamMat).castShadow = true;
+  addWallBox(WX0, WX1, 0, H, segEdges[2], segEdges[3], wallCreamMat).castShadow = true;
+  addWallBox(WX0, WX1, 0, H, segEdges[4], segEdges[5], wallCreamMat).castShadow = true;
   doorZs.forEach((dz) => {
-    addWallBox(WX0, WX1, DOOR_H, H, dz - DOOR_HALF, dz + DOOR_HALF, wallCreamMat);
+    addWallBox(WX0, WX1, DOOR_H, H, dz - DOOR_HALF, dz + DOOR_HALF, wallCreamMat).castShadow = true;
     [-1, 1].forEach((sd) => {
       addWallBox(WX0 - 0.03, WX1 + 0.03, 0, DOOR_H, dz + sd * DOOR_HALF - 0.05, dz + sd * DOOR_HALF + 0.05, darkWoodMat, false);
     });
@@ -848,7 +848,8 @@ export function buildClassroom(scene) {
   const corrFloor = new THREE.Mesh(new THREE.PlaneGeometry(CW, CL), new THREE.MeshLambertMaterial({ map: corrTex, color: 0xdfe8ee }));
   corrFloor.rotation.x = -Math.PI / 2;
   corrFloor.position.set(CMID_X, 0.005, CMID_Z);
-  corrFloor.receiveShadow = true;
+  // Keep corridor floor clean of shadows cast through the dividing wall by classroom furniture.
+  corrFloor.receiveShadow = false;
   roomGroup.add(corrFloor);
   const corrCeil = new THREE.Mesh(new THREE.PlaneGeometry(CW, CL), ceilingMat);
   corrCeil.rotation.x = Math.PI / 2;
