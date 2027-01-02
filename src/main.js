@@ -1587,7 +1587,7 @@ function renderRoomList(rooms = multiplayer.getDiscoveredRooms()) {
       kickBtn.type = 'button';
       kickBtn.className = 'room-kick-btn';
       kickBtn.textContent = '🚫 踢除';
-      kickBtn.addEventListener('click', () => {
+      bindMultiTouchButton(kickBtn, () => {
         multiplayer.kickPeer(peer.id);
         renderRoomList();
       });
@@ -1647,7 +1647,7 @@ function renderRoomList(rooms = multiplayer.getDiscoveredRooms()) {
       actionBtn.disabled = true;
     } else {
       actionBtn.textContent = '加入房間';
-      actionBtn.addEventListener('click', () => {
+      bindMultiTouchButton(actionBtn, () => {
         joinOrSwitchRoom(room.room, room.npcs);
         closeRoomListModal();
       });
@@ -1701,38 +1701,42 @@ function closeRoomListModal() {
 }
 
 if (btnMpJoin) {
-  btnMpJoin.addEventListener('click', () => {
+  bindMultiTouchButton(btnMpJoin, () => {
     joinOrSwitchRoom(mpRoomInput ? mpRoomInput.value : 'PUBLIC');
   });
 }
 
 if (btnOpenRooms) {
-  btnOpenRooms.addEventListener('click', () => openRoomListModal());
+  bindMultiTouchButton(btnOpenRooms, () => openRoomListModal());
 }
 
 if (btnHudRooms) {
-  btnHudRooms.addEventListener('click', (e) => {
-    e.stopPropagation();
-    openRoomListModal();
-  });
+  bindMultiTouchButton(btnHudRooms, () => openRoomListModal());
 }
 
 if (btnCloseRooms) {
-  btnCloseRooms.addEventListener('click', () => closeRoomListModal());
+  bindMultiTouchButton(btnCloseRooms, () => closeRoomListModal());
 }
 
 if (roomListModal) {
+  roomListModal.addEventListener('pointerdown', (e) => {
+    if (e.target === roomListModal) {
+      e.preventDefault();
+      closeRoomListModal();
+    }
+  });
   roomListModal.addEventListener('click', (e) => {
     if (e.target === roomListModal) closeRoomListModal();
   });
 }
 
 if (btnRefreshRooms) {
-  btnRefreshRooms.addEventListener('click', () => triggerManualRoomRefresh());
+  bindMultiTouchButton(btnRefreshRooms, () => triggerManualRoomRefresh());
 }
 
 if (btnRestartNetwork) {
-  btnRestartNetwork.addEventListener('click', () => {
+  bindMultiTouchButton(btnRestartNetwork, () => {
+    if (btnRestartNetwork.disabled) return;
     btnRestartNetwork.disabled = true;
     btnRestartNetwork.textContent = '⚡ 重啟中…';
     remotePlayers.clearAll();
@@ -1754,7 +1758,7 @@ if (roomLanOnlyToggle) {
 }
 
 if (btnCreateRoom) {
-  btnCreateRoom.addEventListener('click', () => {
+  bindMultiTouchButton(btnCreateRoom, () => {
     const raw = roomCreateInput ? roomCreateInput.value.trim() : '';
     const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
     let randomSuffix = '';

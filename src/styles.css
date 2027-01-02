@@ -656,6 +656,7 @@ body {
 .room-list-body {
   padding: 14px 18px;
   overflow-y: auto;
+  touch-action: pan-y;
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -1740,6 +1741,8 @@ body {
   align-items: center;
   justify-content: center;
   padding: 18px;
+  pointer-events: auto;
+  touch-action: manipulation;
 }
 
 .dossier-dialog {
@@ -1752,6 +1755,8 @@ body {
   display: flex;
   flex-direction: column;
   overflow: hidden;
+  pointer-events: auto;
+  touch-action: manipulation;
 }
 
 .dossier-header {
