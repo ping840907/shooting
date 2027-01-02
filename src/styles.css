@@ -2460,3 +2460,68 @@ body {
   }
 }
 
+.room-players-section {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  margin-bottom: 10px;
+  background: rgba(255, 248, 230, 0.9);
+  border: 2px solid #23262b;
+  border-radius: 12px;
+}
+
+.room-players-title {
+  font-size: 0.8rem;
+  font-weight: 800;
+  color: #23262b;
+}
+
+.room-player-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 8px;
+  background: #fff;
+  border: 1.5px solid rgba(35, 38, 43, 0.25);
+  border-radius: 8px;
+}
+
+.room-player-info {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.room-player-info strong {
+  font-size: 0.86rem;
+  color: #23262b;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.room-player-meta {
+  font-size: 0.72rem;
+  color: #5b6470;
+}
+
+.room-kick-btn {
+  flex-shrink: 0;
+  padding: 5px 10px;
+  font-size: 0.76rem;
+  font-weight: 800;
+  color: #fff;
+  background: #e04f4f;
+  border: 2px solid #23262b;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.room-kick-btn:hover {
+  background: #c93b3b;
+}
+
+

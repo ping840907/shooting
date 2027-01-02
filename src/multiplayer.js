@@ -61,6 +61,8 @@ export class MultiplayerClient {
 
     this.client = null;
     this.peerLastSeen = new Map(); // peerId -> timestamp (ms)
+    this.peerNames = new Map(); // peerId -> display name
+    this.blockedPeers = new Set(); // peerIds kicked/ignored locally
     this.p2pPeers = new Map(); // peerId -> { pc, dc, open, pendingIce, createdAt }
     this._p2pRetryAt = new Map(); // peerId -> earliest retry timestamp (ms)
 
@@ -230,6 +232,7 @@ export class MultiplayerClient {
     this._sendByeAndClose();
     this._closeAllP2P();
     this.peerLastSeen.clear();
+    this.peerNames.clear();
     this._seenFxSeq.clear();
     this._seenHitSeq.clear();
     this._recentFx = [];
@@ -355,8 +358,9 @@ export class MultiplayerClient {
       const now = Date.now();
       let changed = false;
       for (const [id, last] of [...this.peerLastSeen.entries()]) {
-        if (now - last > 8500) {
+        if (now - last > 5500) {
           this.peerLastSeen.delete(id);
+          this.peerNames.delete(id);
           this._closeP2PPeer(id);
           this._seenFxSeq.delete(id);
           this._seenHitSeq.delete(id);
@@ -818,7 +822,7 @@ export class MultiplayerClient {
     }
     if (!msg || typeof msg !== 'object') return;
     const from = msg.from;
-    if (!from || from === this.selfId) return;
+    if (!from || from === this.selfId || this.blockedPeers.has(from)) return;
 
     if (msg.type === 'rtc') {
       this._handleRtcSignal(msg);
@@ -830,8 +834,19 @@ export class MultiplayerClient {
       return;
     }
 
+    if (msg.type === 'kick') {
+      if (msg.targetId === this.selfId) {
+        this.sendLeaveClassroom();
+        this.cb.onKicked?.(msg.fromName ? sanitizeNickname(msg.fromName) : '房內玩家');
+      } else if (msg.targetId && msg.targetId !== this.selfId) {
+        this._removePeerState(msg.targetId);
+      }
+      return;
+    }
+
     if (msg.type === 'hello') {
       if (msg.roomConfig) this._applyIncomingRoomConfig(msg.roomConfig);
+      if (msg.name) this.peerNames.set(from, sanitizeNickname(msg.name));
       const wasNew = !this.peerLastSeen.has(from);
       this.peerLastSeen.set(from, Date.now());
       this._maybeStartP2P(from);
@@ -846,6 +861,7 @@ export class MultiplayerClient {
     }
 
     if (msg.type === 'state') {
+      if (msg.name) this.peerNames.set(from, sanitizeNickname(msg.name));
       const wasNew = !this.peerLastSeen.has(from);
       this.peerLastSeen.set(from, Date.now());
       this._maybeStartP2P(from);
@@ -869,6 +885,7 @@ export class MultiplayerClient {
     }
 
     if (msg.type === 'fx') {
+      if (msg.name) this.peerNames.set(from, sanitizeNickname(msg.name));
       this.peerLastSeen.set(from, Date.now());
       if (this._markSeen(this._seenFxSeq, from, msg.seq)) {
         this.cb.onRemoteFx?.(msg);
@@ -883,19 +900,57 @@ export class MultiplayerClient {
       return;
     }
 
-    if (msg.type === 'leave_room') {
-      this.cb.onRemoteLeave?.(from);
-      return;
+    if (msg.type === 'leave_room' || msg.type === 'bye') {
+      this._removePeerState(from);
     }
+  }
 
-    if (msg.type === 'bye') {
-      const existed = this.peerLastSeen.delete(from);
-      this._closeP2PPeer(from);
-      this._seenFxSeq.delete(from);
-      this._seenHitSeq.delete(from);
-      this.cb.onRemoteLeave?.(from);
-      if (existed) this._emitStatus();
+  _removePeerState(peerId) {
+    const existed = this.peerLastSeen.delete(peerId);
+    this.peerNames.delete(peerId);
+    this._closeP2PPeer(peerId);
+    this._seenFxSeq.delete(peerId);
+    this._seenHitSeq.delete(peerId);
+    for (const [roomCode, entry] of [...this.discoveredRooms.entries()]) {
+      if (entry.peers.delete(peerId) && entry.peers.size === 0) {
+        this.discoveredRooms.delete(roomCode);
+      }
     }
+    this.cb.onRemoteLeave?.(peerId);
+    if (existed) this._emitStatus();
+    this.cb.onRoomListUpdate?.(this.getDiscoveredRooms());
+  }
+
+  getCurrentRoomPeers() {
+    const peers = [];
+    for (const [id, lastSeen] of this.peerLastSeen.entries()) {
+      if (id === this.selfId || this.blockedPeers.has(id)) continue;
+      const p = this.p2pPeers.get(id);
+      const directP2P = Boolean(p && p.open && p.dc && p.dc.readyState === 'open');
+      peers.push({
+        id,
+        name: this.peerNames.get(id) || '同學',
+        directP2P,
+        lastSeen,
+      });
+    }
+    return peers;
+  }
+
+  kickPeer(peerId) {
+    if (!peerId || peerId === this.selfId) return;
+    this.blockedPeers.add(peerId);
+    const payload = JSON.stringify({
+      type: 'kick',
+      from: this.selfId,
+      fromName: this.name,
+      targetId: peerId,
+    });
+    this._sendToOpenP2P(payload);
+    if (this.client && this.client.connected) {
+      this.client.publish(`${this._roomBase()}/bye`, payload);
+    }
+    this._removePeerState(peerId);
   }
 
   _pruneRecent(now) {

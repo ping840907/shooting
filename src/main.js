@@ -399,6 +399,11 @@ const multiplayer = new MultiplayerClient({
   onRoomListUpdate: (rooms) => {
     renderRoomList(rooms);
   },
+  onKicked: (byName) => {
+    const backBtn = document.getElementById('btn-back-menu');
+    if (backBtn && state.mode === 'playing') backBtn.click();
+    if (mpStatusBadge) mpStatusBadge.textContent = `🚫 已被 ${byName} 移出教室`;
+  },
 });
 multiplayer.setName(savedName);
 multiplayer.setRoomConfig(savedNpcs, false);
@@ -1533,6 +1538,61 @@ function renderRoomList(rooms = multiplayer.getDiscoveredRooms()) {
 
   roomListBody.innerHTML = '';
 
+  // Current room remote players list with kick/block button
+  const currentPeersMap = new Map();
+  for (const p of multiplayer.getCurrentRoomPeers()) {
+    currentPeersMap.set(p.id, { ...p, fromRemote: false });
+  }
+  for (const [id, rp] of remotePlayers.players.entries()) {
+    if (multiplayer.blockedPeers.has(id)) continue;
+    const prev = currentPeersMap.get(id);
+    currentPeersMap.set(id, {
+      id,
+      name: rp.name || prev?.name || '同學',
+      directP2P: prev?.directP2P || false,
+      lastSeen: prev?.lastSeen || Date.now(),
+      fromRemote: true,
+    });
+  }
+  if (currentPeersMap.size > 0) {
+    const playersSection = document.createElement('div');
+    playersSection.className = 'room-players-section';
+    const title = document.createElement('div');
+    title.className = 'room-players-title';
+    title.textContent = `👥 目前教室內的其他玩家（${currentPeersMap.size} 人）`;
+    playersSection.appendChild(title);
+
+    for (const peer of currentPeersMap.values()) {
+      const row = document.createElement('div');
+      row.className = 'room-player-row';
+
+      const info = document.createElement('div');
+      info.className = 'room-player-info';
+      const nameSpan = document.createElement('strong');
+      nameSpan.textContent = peer.name;
+      const metaSpan = document.createElement('span');
+      metaSpan.className = 'room-player-meta';
+      const shortId = peer.id.slice(-4);
+      metaSpan.textContent = `${peer.directP2P ? '⚡ LAN直連' : '☁️ 中繼'} · #${shortId}`;
+      info.appendChild(nameSpan);
+      info.appendChild(metaSpan);
+
+      const kickBtn = document.createElement('button');
+      kickBtn.type = 'button';
+      kickBtn.className = 'room-kick-btn';
+      kickBtn.textContent = '🚫 踢除';
+      kickBtn.addEventListener('click', () => {
+        multiplayer.kickPeer(peer.id);
+        renderRoomList();
+      });
+
+      row.appendChild(info);
+      row.appendChild(kickBtn);
+      playersSection.appendChild(row);
+    }
+    roomListBody.appendChild(playersSection);
+  }
+
   for (const room of visibleRooms) {
     const card = document.createElement('div');
     card.className = `room-card${room.isSameLan ? ' is-lan' : ''}${room.isCurrent ? ' is-current' : ''}`;
@@ -1644,6 +1704,13 @@ if (btnOpenRooms) {
   btnOpenRooms.addEventListener('click', () => openRoomListModal());
 }
 
+if (btnHudRooms) {
+  btnHudRooms.addEventListener('click', (e) => {
+    e.stopPropagation();
+    openRoomListModal();
+  });
+}
+
 if (btnCloseRooms) {
   btnCloseRooms.addEventListener('click', () => closeRoomListModal());
 }
@@ -1665,7 +1732,12 @@ if (roomLanOnlyToggle) {
 if (btnCreateRoom) {
   btnCreateRoom.addEventListener('click', () => {
     const raw = roomCreateInput ? roomCreateInput.value.trim() : '';
-    const code = raw ? sanitizeRoomCode(raw) : `LAN${Math.floor(10 + Math.random() * 90)}`;
+    const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+    let randomSuffix = '';
+    for (let i = 0; i < 4; i++) {
+      randomSuffix += alphabet[Math.floor(Math.random() * alphabet.length)];
+    }
+    const code = raw ? sanitizeRoomCode(raw) : `LAN${randomSuffix}`;
     if (roomCreateInput) roomCreateInput.value = '';
     joinOrSwitchRoom(code);
     closeRoomListModal();

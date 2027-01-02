@@ -372,7 +372,7 @@ export class RemotePlayerManager {
     const kYaw = 1 - Math.exp(-dt * 16);
 
     for (const [id, rp] of [...this.players.entries()]) {
-      if (now - rp.lastSeenAt > 7.0) {
+      if (now - rp.lastSeenAt > 5.0) {
         this.removePlayer(id);
         continue;
       }
