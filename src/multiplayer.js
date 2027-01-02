@@ -199,12 +199,15 @@ export class MultiplayerClient {
    */
   restart(roomCode = this.room) {
     if (this._destroyed) return;
+    const nextRoom = sanitizeRoomCode(roomCode);
     const prevPeers = [...this.peerLastSeen.keys()];
     this._resetConnection();
-    this.blockedPeers.clear();
+    if (nextRoom !== this.room) {
+      this.blockedPeers.clear();
+    }
     this.discoveredRooms.clear();
     this._lastLocalState = null;
-    this.room = sanitizeRoomCode(roomCode);
+    this.room = nextRoom;
     this.selfId = makePlayerId();
     this.brokerIndex = (this.brokerIndex + 1) % BROKERS.length;
     for (const id of prevPeers) {
@@ -858,7 +861,14 @@ export class MultiplayerClient {
 
     if (msg.type === 'kick') {
       if (msg.targetId === this.selfId) {
+        this._generation++;
+        this._clearTimers();
         this.sendLeaveClassroom();
+        this._sendByeAndClose();
+        this.peerLastSeen.clear();
+        this.peerNames.clear();
+        this.status = 'offline';
+        this._emitStatus();
         this.cb.onKicked?.(msg.fromName ? sanitizeNickname(msg.fromName) : '房內玩家');
       } else if (msg.targetId && msg.targetId !== this.selfId) {
         this._removePeerState(msg.targetId);

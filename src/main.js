@@ -410,7 +410,10 @@ const multiplayer = new MultiplayerClient({
 });
 multiplayer.setName(savedName);
 multiplayer.setRoomConfig(savedNpcs, false);
-multiplayer.start(savedRoom);
+const isQaScreenshotMode = import.meta.env.DEV && new URLSearchParams(window.location.search).has('qa');
+if (!isQaScreenshotMode) {
+  multiplayer.start(savedRoom);
+}
 
 if (import.meta.env.DEV) {
   window.__targets = targetManager;
